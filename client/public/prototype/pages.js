@@ -1937,7 +1937,9 @@ PAGES['data-management'] = () => {
       .join('');
   };
   const aud = () => {
-    $('#dm-audit').innerHTML = DB.audit.length
+    const auditElement = $('#dm-audit');
+    if (!auditElement) return;
+    auditElement.innerHTML = DB.audit.length
       ? DB.audit
           .slice(0, 8)
           .map(
