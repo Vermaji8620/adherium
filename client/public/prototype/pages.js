@@ -80,7 +80,7 @@ function animateUI(root = $('#work')) {
     );
 }
 const head = (title, crumb, ctrls = '') =>
-  `<div class="whead"><div><h1>${title}</h1><div class="crumb">Overview ${ic('right')} ${crumb}</div></div><div class="ctrls"><span class="demo">● Synthetic Demo</span>${ctrls}</div></div>`;
+  `<div class="whead"><div><h1>${title}</h1><div class="crumb">Overview ${ic('right')} ${crumb}</div></div><div class="ctrls">${ctrls}</div></div>`;
 const rangeBtn = () =>
   `<button class="cbtn" id="pg-range">${{ 7: 'Last 7 days', 14: 'Last 14 days', 30: 'Last 30 days' }[ST.range]}<span class="cic">${ic('down')}</span></button>`;
 function bindRange(cb) {
