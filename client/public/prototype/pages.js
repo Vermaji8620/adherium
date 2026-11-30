@@ -1909,9 +1909,7 @@ PAGES['data-management'] = () => {
       <section class="card c4 dm-connections"><div class="card-h"><h2>Connections</h2></div>${window.__ADHERIUM_BOOT__.integrations
         .map((item) => {
           const active = /connected|active|ready/i.test(item.status || '');
-          const label = item.simulated
-            ? `${item.status} (simulated)`
-            : item.status;
+          const label = active ? 'Active' : 'Off';
           return `<div class="q" style="cursor:default"><span class="node" style="width:40px;height:40px;${active ? 'background:var(--tag-blue-bg);color:var(--tag-blue)' : ''}">${ic(active ? 'pulse' : 'db')}</span><span style="flex:1"><b>${item.name}</b><br><small class="k">${item.details || ''}</small></span><span class="st" style="--c:${active ? '#087BFF' : '#D0D0D0'}">${label}</span></div>`;
         })
         .join('')}</section>
