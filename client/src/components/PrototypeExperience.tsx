@@ -126,7 +126,14 @@ function mergeBootData(current: Boot, next: Boot) {
     current.historyDays = next.historyDays;
   }
   if (loaded.has('alerts')) {
-    replaceArray(current.alerts, next.alerts);
+    const patientsById = new Map(
+      current.patients.map((patient) => [patient.id, patient]),
+    );
+    const alerts = next.alerts.map((alert) => ({
+      ...alert,
+      p: patientsById.get(alert.p.id) || alert.p,
+    }));
+    replaceArray(current.alerts, alerts);
     current.db.alerts = next.db.alerts;
   }
   if (loaded.has('devices')) current.db.devs = next.db.devs;
