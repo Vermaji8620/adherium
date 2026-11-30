@@ -544,7 +544,7 @@ function runSync(p, el, done) {
   ill.classList.add('syncing');
   pr.style.opacity = 1;
   btn.disabled = true;
-  msg.textContent = 'Recording simulated sync request';
+  msg.textContent = `Syncing ${p.id}…`;
   gsap.to(bar, {
     width: '100%',
     duration: RM ? 0.01 : 0.6,
@@ -557,13 +557,13 @@ function runSync(p, el, done) {
             body: {},
           },
         )
-        .then((result) => {
+        .then(() => {
           ill.classList.remove('syncing');
           btn.disabled = false;
-          msg.textContent = result.message;
+          msg.textContent = `Sync complete for ${p.id} (simulated)`;
           audit();
           done && done();
-          toast('Simulated sync request recorded');
+          toast(`Sync complete for ${p.id} (simulated)`);
         })
         .catch((error) => {
           ill.classList.remove('syncing');
@@ -739,20 +739,25 @@ PAGES.devices = () => {
     progress.style.opacity = 1;
     bar.style.width = '0%';
     $('.device-ill', hero).classList.add('syncing');
-    message.textContent = 'Recording simulated fleet sync request';
-    gsap.to($('.progress i', hero), {
-      width: '100%',
+    const total = targets.length;
+    const syncProgress = { value: 0 };
+    message.textContent = `0/${total} devices synced`;
+    gsap.to(syncProgress, {
+      value: 1,
       duration: RM ? 0.01 : 2.4,
+      ease: 'none',
+      onUpdate: () => {
+        const synced = Math.min(total, Math.floor(syncProgress.value * total));
+        bar.style.width = `${syncProgress.value * 100}%`;
+        message.textContent = `${synced}/${total} devices synced`;
+      },
       onComplete: () =>
         window
           .__ADHERIUM_API__('/devices/sync', { method: 'POST', body: {} })
           .then((result) => {
             button.disabled = false;
             $('.device-ill', hero).classList.remove('syncing');
-            progress.style.opacity = 0;
-            bar.style.width = '0%';
-            message.textContent =
-              'Request a sync for every inhaler that is pending or offline.';
+            message.textContent = 'Sync completed';
             audit();
             const requested = Number(result.requested) || 0;
             toast(
