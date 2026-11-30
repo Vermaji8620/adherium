@@ -399,7 +399,7 @@ export async function loadBoot(
       'events:30',
     ],
     alerts: ['patients', 'devices', 'alerts', 'adherence:30'],
-    'care-team': ['patients', 'devices', 'notes', 'adherence:30'],
+    'care-team': ['patients', 'devices', 'alerts', 'notes', 'adherence:30'],
     reports: [
       'patients',
       'devices',
