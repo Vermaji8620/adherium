@@ -931,23 +931,56 @@ function drawGauge(P, animate) {
 }
 
 /* activity timeline (anonymous IDs only) */
+function activityRng(seed) {
+  let value = seed % 2147483647;
+  if (value <= 0) value += 2147483646;
+  return () => (value = (value * 16807) % 2147483647) / 2147483647;
+}
 function activityEvents() {
-  return (window.__ADHERIUM_BOOT__.alerts || [])
-    .filter((alert) => alert.status !== 'ack')
-    .map((alert) => ({
-      p: alert.p,
-      t: alert.mins,
-      kind: 'action',
-      c:
-        alert.sev === 'high'
-          ? '#D93B3B'
-          : alert.sev === 'low'
-            ? 'var(--data-ink)'
-            : '#C77A00',
-      title: alert.p.id + ': ' + alert.kind,
-      sub: alert.text,
-    }))
-    .sort((a, b) => a.t - b.t);
+  const patients = pool();
+  const events = [];
+  const random = activityRng(77 + ST.range);
+  patients.forEach((p) => {
+    const rescueUses = rescueSum(p, 0, 1) + rescueSum(p, 1, 2);
+    if (rescueUses >= 3)
+      events.push({
+        p,
+        t: Math.round(random() * 300),
+        kind: 'action',
+        c: '#D93B3B',
+        title: `${p.id} used rescue inhaler ${rescueUses} times in 48 h`,
+        sub: `${p.cohort.short}. Review for possible exacerbation`,
+      });
+    if (p.status === 'offline' && random() < 0.5)
+      events.push({
+        p,
+        t: p.lastSync,
+        kind: 'action',
+        c: '#C77A00',
+        title: `${p.id} inhaler has not synced`,
+        sub: `Last sync ${fmtAgo(p.lastSync)}. Check device or app pairing`,
+      });
+    const missedThreeDays = p.doses.slice(-3).every((dose) => dose === 0);
+    if (missedThreeDays)
+      events.push({
+        p,
+        t: Math.round(random() * 900),
+        kind: 'action',
+        c: 'var(--data-ink)',
+        title: `${p.id} missed controller doses for 3 days`,
+        sub: `${p.cohort.short}. Send a reminder or call`,
+      });
+    if (p.status === 'connected' && random() < 0.05)
+      events.push({
+        p,
+        t: Math.round(20 + random() * 400),
+        kind: 'info',
+        c: '#087BFF',
+        title: `${p.id} inhaler synced`,
+        sub: `${p.doses[DAYS - 1]} of 2 doses recorded today`,
+      });
+  });
+  return events.sort((a, b) => a.t - b.t);
 }
 function drawActivity(animate) {
   const ev = activityEvents()
@@ -957,8 +990,8 @@ function drawActivity(animate) {
   el.innerHTML = ev.length
     ? ev
         .map(
-          (e) =>
-            `<button class="ev" data-pt="${e.p.id}" style="--c:${e.c}"><b>${e.title}</b><span class="t">${fmtAgo(e.t)}</span><small>${e.sub}</small></button>`,
+          (e, index) =>
+            `<button class="ev" data-pt="${e.p.id}" style="--c:${ST.actFilter === 'all' && index === 0 ? '#087BFF' : e.c}"><b>${e.title}</b><span class="t">${fmtAgo(e.t)}</span><small>${e.sub}</small></button>`,
         )
         .join('')
     : '<div class="empty"><b>Nothing needs action</b>No rescue spikes, missed-dose streaks or offline inhalers in this cohort.</div>';
