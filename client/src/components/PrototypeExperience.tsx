@@ -95,7 +95,6 @@ type Boot = Awaited<ReturnType<typeof loadBoot>>;
 
 function loadingMarkup(title: string) {
   return `<section class="loading-state" role="status" aria-busy="true" aria-label="Loading ${title}">
-    <p class="loading-label">Loading ${title}…</p>
     <div class="loading-cards" aria-hidden="true">
       ${Array.from({ length: 3 }, () => '<div class="loading-card"><div class="sk loading-line short"></div><div class="sk loading-line value"></div><div class="sk loading-line"></div></div>').join('')}
     </div>

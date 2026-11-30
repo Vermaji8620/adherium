@@ -1496,11 +1496,6 @@ svg.lc text {
   gap: 14px;
   margin: 20px;
 }
-.loading-label {
-  margin: 0 0 2px;
-  color: var(--muted);
-  font-size: 13px;
-}
 .loading-cards,
 .loading-main {
   display: grid;
