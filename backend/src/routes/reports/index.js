@@ -109,6 +109,18 @@ function toCsv(rows) {
     .join('\r\n');
 }
 
+async function nextReportId() {
+  const reports = await Report.find({ externalId: /^RP-\d{3}$/ })
+    .select('externalId')
+    .lean();
+  const highest = reports.reduce((max, report) => {
+    const number = Number(report.externalId.slice(3));
+    return Number.isInteger(number) ? Math.max(max, number) : max;
+  }, 0);
+  if (highest >= 999) throw new Error('No short report IDs are available.');
+  return `RP-${String(highest + 1).padStart(3, '0')}`;
+}
+
 router.get(
   '/reports',
   handler(async (req, res) => {
@@ -172,7 +184,7 @@ router.post(
     };
     const patientRows = await reportPatientRows(cohort, days, createdAt, ps);
     const item = await Report.create({
-      externalId: `RP-${Date.now()}`,
+      externalId: await nextReportId(),
       type: b.type,
       cohort,
       rangeDays: days,
