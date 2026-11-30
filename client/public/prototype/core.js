@@ -467,7 +467,7 @@ function renderDashboard(animate) {
   const w = $('#work');
   w.innerHTML = `
   <div class="whead"><div><h1>Respiratory Overview</h1><div class="crumb">Overview ${ic('right')} ${coLbl}</div></div>
-    <div class="ctrls"><span class="demo">● Synthetic demo · 90-day sample through ${demoDateLabel()}</span>
+    <div class="ctrls"><span class="demo">● Synthetic Demo</span>
       <button class="cbtn" id="c-range" aria-haspopup="listbox">${RANGE_LBL}<span class="cic">${ic('down')}</span></button>
       <button class="cbtn" id="c-export">Export<span class="cic">${ic('export')}</span></button>
       <button class="cbtn" id="c-filter" aria-haspopup="listbox">${ST.cohort === 'all' ? 'Filter' : coLbl}<span class="cic">${ic('filter')}</span></button></div></div>
