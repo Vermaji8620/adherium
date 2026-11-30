@@ -1923,7 +1923,7 @@ PAGES['data-management'] = () => {
         .join(
           '',
         )}<button class="btn" id="dm-fw" style="margin-top:4px">Schedule update for older sensors</button></section>
-      <section class="card c4"><div class="card-h"><h2>Import enrollment</h2></div><label class="drop" id="dm-drop"><input type="file" accept=".csv,text/csv" id="dm-file" hidden><b>Drop a CSV or browse</b>Columns: patient_id, cohort. Checked in your browser only</label>
+      <section class="card c4"><div class="card-h"><h2>Import enrollment</h2></div><label class="drop" id="dm-drop"><input type="file" accept=".csv,text/csv" id="dm-file" hidden><b>Drop a CSV or browse</b>Columns: patient_id, cohort. Validation history is saved to the database; patients are not enrolled.</label>
         <button class="btn" id="dm-sample" style="margin-top:10px;width:100%">Use a sample file with errors</button><div id="dm-res" style="margin-top:10px"></div></section>
       <section class="card c6"><div class="card-h"><h2>Import history</h2></div><div class="rt-wrap"><table class="rt import-history-table"><thead><tr><th>Import</th><th class="r">Rows</th><th>Status</th><th>Date</th></tr></thead><tbody id="dm-imp"></tbody></table></div></section>
       <section class="card c6"><div class="card-h"><h2>Audit log</h2><span class="k">Actions taken in this browser</span></div><div id="dm-audit"></div></section>
@@ -2078,64 +2078,74 @@ PAGES['data-management'] = () => {
       };
     }
     res.innerHTML =
-      '<div class="progress" style="background:var(--bg)"><i></i></div><div class="log" id="dm-log" style="margin-top:8px" role="status" aria-live="polite">Checking CSV in this browser…</div>';
+      '<div class="progress" style="background:var(--bg)"><i></i></div><div class="log" id="dm-log" style="margin-top:8px" role="status" aria-live="polite">Checking CSV and saving validation history…</div>';
     const progress = $('.progress i', res);
     progress.style.transition = RM ? 'none' : 'width 650ms ease';
     requestAnimationFrame(() => (progress.style.width = '100%'));
     window.setTimeout(
       () => {
-        importInProgress = false;
-        if (!res.isConnected) return;
-        if (file) file.disabled = false;
-        if (sample) sample.disabled = false;
-        const log = $('#dm-log', res);
-        progress.style.animation = 'none';
-        log.replaceChildren();
         const addLine = (message, className = '') => {
           const line = document.createElement('div');
           line.className = className;
           line.textContent = message;
-          log.appendChild(line);
+          $('#dm-log', res)?.appendChild(line);
         };
-        if (result.failure) {
-          addLine(result.issues[0], 'err');
-        } else {
-          addLine(`Read ${result.rows} rows`, 'ok');
-          addLine(
-            `${result.validRows} rows valid`,
-            result.issues.length ? 'warn' : 'ok',
-          );
-          if (result.invalidIds)
+        if (res.isConnected) {
+          const log = $('#dm-log', res);
+          progress.style.animation = 'none';
+          log?.replaceChildren();
+          if (result.failure) {
+            addLine(result.issues[0], 'err');
+          } else {
+            addLine(`Read ${result.rows} rows`, 'ok');
             addLine(
-              `${result.invalidIds} patient IDs are not in the PT-000 format`,
-              'err',
+              `${result.validRows} rows valid`,
+              result.issues.length ? 'warn' : 'ok',
             );
-          if (result.duplicates)
-            addLine(`${result.duplicates} duplicate patient IDs`, 'warn');
-          if (result.invalidCohorts)
-            addLine(
-              `${result.invalidCohorts} rows have a cohort other than asthma or COPD`,
-              'warn',
-            );
-          result.issues.forEach((issue) => addLine(issue, 'warn'));
+            if (result.invalidIds)
+              addLine(
+                `${result.invalidIds} patient IDs are not in the PT-000 format`,
+                'err',
+              );
+            if (result.duplicates)
+              addLine(`${result.duplicates} duplicate patient IDs`, 'warn');
+            if (result.invalidCohorts)
+              addLine(
+                `${result.invalidCohorts} rows have a cohort other than asthma or COPD`,
+                'warn',
+              );
+            result.issues.forEach((issue) => addLine(issue, 'warn'));
+          }
         }
-        const now = new Date().toISOString();
-        DB.imports.unshift({
-          id: `IM-local-${Date.now()}`,
-          name,
-          rows: result.rows,
-          status: result.status,
-          at: now,
-        });
-        DB.audit.unshift({
-          msg: `${result.failure ? 'Import failed' : 'Validated import'}: ${name}`,
-          role: ROLES[ST.role][0],
-          at: now,
-        });
-        DB.audit = DB.audit.slice(0, 60);
-        imp();
-        aud();
-        toast(`Import check finished: ${result.status.toLowerCase()}`);
+        window
+          .__ADHERIUM_API__('/data/imports/validate', {
+            method: 'POST',
+            body: { name, csv: text },
+          })
+          .then(({ item }) => {
+            DB.imports.unshift({
+              id: item.externalId,
+              name: item.name,
+              rows: item.rows,
+              status: item.status,
+              at: item.createdAt,
+            });
+            if ($('#dm-imp')) imp();
+            audit();
+            if (res.isConnected)
+              toast(`Import history saved: ${item.status.toLowerCase()}`);
+          })
+          .catch((error) => {
+            if (res.isConnected) {
+              addLine(`Could not save import history: ${error.message}`, 'err');
+              toast('Import validation was not saved to the database');
+            }
+          })
+          .finally(() => {
+            importInProgress = false;
+            if (file) file.disabled = false;
+            if (sample) sample.disabled = false;
+          });
       },
       RM ? 0 : 650,
     );
