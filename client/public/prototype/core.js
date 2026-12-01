@@ -534,9 +534,10 @@ function renderDashboard(animate) {
   drawCohorts(animate);
   counters(animate);
   // controls
-  $('#c-range').onclick = (e) =>
+  $('#c-range').onclick = (e) => {
+    const rangeButton = e.currentTarget;
     menu(
-      e.currentTarget,
+      rangeButton,
       'Date range',
       [
         ['7', 'Last 7 days'],
@@ -567,13 +568,41 @@ function renderDashboard(animate) {
           return;
         }
 
-        toast('Loading comparison data…');
-        void window
-          .__ADHERIUM_ENSURE_OVERVIEW_RANGE__?.(range)
+        const cohortButton = $('#c-filter');
+        const rangeButtonContent = rangeButton.innerHTML;
+        rangeButton.disabled = true;
+        rangeButton.setAttribute('aria-busy', 'true');
+        rangeButton.classList.add('is-loading');
+        rangeButton.innerHTML =
+          '<span class="range-loading-spinner" aria-hidden="true"></span><span>Loading comparison…</span>';
+        if (cohortButton) cohortButton.disabled = true;
+
+        const restoreFilters = () => {
+          if (rangeButton.isConnected) {
+            rangeButton.disabled = false;
+            rangeButton.removeAttribute('aria-busy');
+            rangeButton.classList.remove('is-loading');
+            rangeButton.innerHTML = rangeButtonContent;
+          }
+          if (cohortButton?.isConnected) cohortButton.disabled = false;
+        };
+
+        const ensureRange = window.__ADHERIUM_ENSURE_OVERVIEW_RANGE__;
+        if (!ensureRange) {
+          restoreFilters();
+          window.__ADHERIUM_SHOW_ERROR__?.(
+            new Error('Overview comparison data is not available.'),
+          );
+          return;
+        }
+
+        void ensureRange(range)
           .then(showRange)
-          .catch((error) => window.__ADHERIUM_SHOW_ERROR__?.(error));
+          .catch((error) => window.__ADHERIUM_SHOW_ERROR__?.(error))
+          .finally(restoreFilters);
       },
     );
+  };
   $('#c-filter').onclick = (e) =>
     menu(
       e.currentTarget,
