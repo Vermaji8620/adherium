@@ -121,6 +121,7 @@ const ST = {
   page: 'dashboard',
   selDot: null,
 };
+let overviewRangeRequest = 0;
 const HELLO = (() => {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
@@ -544,16 +545,33 @@ function renderDashboard(animate) {
       ],
       String(ST.range),
       (v) => {
-        ST.range = +v;
-        refresh();
-        toast(
-          'Showing ' +
-            {
-              7: 'the last 7 days',
-              14: 'the last 14 days',
-              30: 'the last 30 days',
-            }[v],
-        );
+        const request = ++overviewRangeRequest;
+        const range = +v;
+        const showRange = () => {
+          if (ST.page !== 'dashboard' || request !== overviewRangeRequest)
+            return;
+          ST.range = range;
+          refresh();
+          toast(
+            'Showing ' +
+              {
+                7: 'the last 7 days',
+                14: 'the last 14 days',
+                30: 'the last 30 days',
+              }[range],
+          );
+        };
+
+        if (range * 2 <= window.__ADHERIUM_BOOT__.historyDays) {
+          showRange();
+          return;
+        }
+
+        toast('Loading comparison data…');
+        void window
+          .__ADHERIUM_ENSURE_OVERVIEW_RANGE__?.(range)
+          .then(showRange)
+          .catch((error) => window.__ADHERIUM_SHOW_ERROR__?.(error));
       },
     );
   $('#c-filter').onclick = (e) =>

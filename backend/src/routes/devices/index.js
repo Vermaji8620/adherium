@@ -31,7 +31,7 @@ router.get(
     const filter = {};
     if (req.query.status) filter.connectivity = req.query.status;
     if (req.query.lowBattery === 'true') filter.battery = { $lt: 26 };
-    const { page, limit, skip } = pageQuery(req.query);
+    const { page, limit, skip } = pageQuery(req.query, 500);
     const [items, total] = await Promise.all([
       Device.find(filter)
         .populate('patient', 'externalId cohort')

@@ -45,6 +45,7 @@ declare global {
     };
     __ADHERIUM_APP_STARTED__?: boolean;
     __ADHERIUM_ENSURE_PAGE_DATA__?: (page: string) => Promise<void>;
+    __ADHERIUM_ENSURE_OVERVIEW_RANGE__?: (days: number) => Promise<void>;
     __ADHERIUM_REFRESH_OVERVIEW__?: () => void;
   }
 }
@@ -112,7 +113,11 @@ function replaceArray<T>(target: T[], source: T[]) {
 
 function mergeBootData(current: Boot, next: Boot) {
   const loaded = new Set(next.loadedResources);
-  if (loaded.has('patients')) {
+  if (
+    loaded.has('patients') ||
+    loaded.has('adherence') ||
+    loaded.has('adherence-older')
+  ) {
     const previous = new Map(
       current.patients.map((patient) => [patient.id, patient]),
     );
@@ -223,6 +228,18 @@ export default function PrototypeExperience({
               : undefined,
           );
           mergeBootData(window.__ADHERIUM_BOOT__, next);
+        };
+        window.__ADHERIUM_ENSURE_OVERVIEW_RANGE__ = async (days) => {
+          const requiredDays = days * 2;
+          if (boot.historyDays >= requiredDays) return;
+
+          const recentHistory = await loadBoot('overview-history');
+          mergeBootData(boot, recentHistory);
+
+          if (boot.historyDays < requiredDays) {
+            const olderHistory = await loadBoot('overview-older-history');
+            mergeBootData(boot, olderHistory);
+          }
         };
         window.__ADHERIUM_ROUTE_FOR_PAGE__ = (page, patientId) => {
           if (page === 'patient-profile')

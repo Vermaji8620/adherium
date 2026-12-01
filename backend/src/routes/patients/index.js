@@ -28,7 +28,7 @@ const router = express.Router();
 router.get(
   '/patients',
   handler(async (req, res) => {
-    const { page, limit, skip } = pageQuery(req.query),
+    const { page, limit, skip } = pageQuery(req.query, 500),
       filter = {};
     if (req.query.cohort) filter.cohort = req.query.cohort;
     if (req.query.status) filter.status = req.query.status;

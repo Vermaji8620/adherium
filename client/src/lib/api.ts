@@ -193,6 +193,7 @@ type ResourceName =
   | 'patients'
   | 'devices'
   | 'adherence'
+  | 'adherence-older'
   | 'alerts'
   | 'notes'
   | 'reports'
@@ -375,8 +376,9 @@ export async function loadBoot(
   selectedPatient?: string,
 ): Promise<Boot> {
   const pageResources: Record<string, string[]> = {
-    dashboard: ['patients', 'devices', 'alerts', 'adherence:60'],
-    'overview-history': ['patients', 'adherence:42'],
+    dashboard: ['patients', 'devices', 'adherence:14'],
+    'overview-history': ['adherence-older:42'],
+    'overview-older-history': ['adherence-older:60'],
     patients: ['patients', 'devices', 'alerts', 'adherence:30'],
     'patient-profile': [
       'patients',
@@ -411,21 +413,15 @@ export async function loadBoot(
     'data-management': ['imports', 'audit', 'integrations', 'firmware'],
   };
   const requested = pageResources[page] || pageResources.dashboard;
-  const health = await cachedResource<HealthResponse>('health', async () => {
+  const healthPromise = cachedResource<HealthResponse>('health', async () => {
     const response = await fetch('/health', { cache: 'no-store' });
     if (!response.ok)
       throw new Error(`Backend health check failed (${response.status}).`);
-    return (await response.json()) as HealthResponse;
+    const health = (await response.json()) as HealthResponse;
+    if (!health.demoDataEnd)
+      throw new Error('The backend did not provide the demo data period.');
+    return health;
   });
-  if (!health.demoDataEnd)
-    throw new Error('The backend did not provide the demo data period.');
-  const demoNow = new Date();
-  // Seeded timestamps are projected by whole UTC days, so compare them at midnight too.
-  demoNow.setUTCHours(0, 0, 0, 0);
-  const demoDataEndDate = new Date(`${health.demoDataEnd}T00:00:00.000Z`);
-  const demoOffsetDays = Math.round(
-    (demoNow.getTime() - demoDataEndDate.getTime()) / DAY_MS,
-  );
   await Promise.all(
     requested.map(async (resource) => {
       const [name, daysText] = resource.split(':');
@@ -447,11 +443,17 @@ export async function loadBoot(
       await cachedResource(key, async () => {
         switch (name as ResourceName) {
           case 'patients':
-            return (rawData.patients =
-              await allPages<PatientRecord>('/patients'));
+            return (rawData.patients = await allPages<PatientRecord>(
+              '/patients',
+              500,
+            ));
           case 'devices':
-            return (rawData.devices = await allPages<DeviceRecord>('/devices'));
+            return (rawData.devices = await allPages<DeviceRecord>(
+              '/devices',
+              500,
+            ));
           case 'adherence': {
+            const health = await healthPromise;
             const { from, to } = demoDateWindow(health.demoDataEnd, days);
             const rows = await allPages<AdherenceRecord>(
               `/adherence?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
@@ -465,6 +467,33 @@ export async function loadBoot(
               );
             }
             rawData.adherenceDays = Math.max(rawData.adherenceDays, days);
+            return rows;
+          }
+          case 'adherence-older': {
+            const health = await healthPromise;
+            if (rawData.adherenceDays >= days) return [];
+            if (!rawData.adherenceDays)
+              throw new Error(
+                'Recent adherence history must load before extending it.',
+              );
+            const { from } = demoDateWindow(health.demoDataEnd, days);
+            const recentStart = demoDateWindow(
+              health.demoDataEnd,
+              rawData.adherenceDays,
+            ).from;
+            const to = new Date(recentStart.getTime() - 1);
+            const rows = await allPages<AdherenceRecord>(
+              `/adherence?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
+              5000,
+            );
+            for (const row of rows) {
+              const id = patientId(row.patient);
+              rawData.adherence.set(
+                `${id}:${String(row.date).slice(0, 10)}`,
+                row,
+              );
+            }
+            rawData.adherenceDays = days;
             return rows;
           }
           case 'alerts':
@@ -486,6 +515,7 @@ export async function loadBoot(
             return (rawData.firmware =
               (await api<{ items: unknown[] }>('/data/firmware')).items || []);
           case 'events': {
+            const health = await healthPromise;
             const { from, to } = demoDateWindow(health.demoDataEnd, days);
             const rows = await allPages<EventRecord>(
               `/events?type=rescue-use&from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
@@ -507,6 +537,14 @@ export async function loadBoot(
         }
       });
     }),
+  );
+  const health = await healthPromise;
+  const demoNow = new Date();
+  // Seeded timestamps are projected by whole UTC days, so compare them at midnight too.
+  demoNow.setUTCHours(0, 0, 0, 0);
+  const demoDataEndDate = new Date(`${health.demoDataEnd}T00:00:00.000Z`);
+  const demoOffsetDays = Math.round(
+    (demoNow.getTime() - demoDataEndDate.getTime()) / DAY_MS,
   );
   const patientRows = rawData.patients || [];
   const deviceRows = rawData.devices || [];
