@@ -9,9 +9,9 @@ import {
   demoDateWindow,
   downloadCsv,
   loadBoot,
+  loadOverviewTrendSummary,
   projectDemoTimestamp,
   type MedicationAdherenceDayDetail,
-  type OverviewTrendSummary,
   type PatientRecord,
 } from '@/lib/api';
 
@@ -294,10 +294,7 @@ export default function PrototypeExperience({
           );
         };
         window.__ADHERIUM_LOAD_OVERVIEW_TRENDS__ = async () => {
-          const { from, to } = demoDateWindow(boot.demoDataEnd, 42);
-          const summary = await api<OverviewTrendSummary>(
-            `/analytics/overview-trends?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
-          );
+          const summary = await loadOverviewTrendSummary(boot.demoDataEnd);
           boot.overviewTrendSummary = summary;
           window.__ADHERIUM_REFRESH_OVERVIEW__?.();
         };

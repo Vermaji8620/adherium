@@ -240,6 +240,23 @@ export type OverviewTrendSummary = {
   >;
   daily: Record<AdherenceCohortId, Array<number | null>>;
 };
+
+export function loadOverviewTrendSummary(
+  demoDataEnd: string,
+): Promise<OverviewTrendSummary> {
+  return cachedResource(`overview-trends:${demoDataEnd}`, async () => {
+    const { from, to } = demoDateWindow(demoDataEnd, 42);
+    return api<OverviewTrendSummary>(
+      `/analytics/overview-trends?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
+    );
+  });
+}
+
+export async function prefetchOverview(): Promise<void> {
+  const boot = await loadBoot('dashboard');
+  await loadOverviewTrendSummary(boot.demoDataEnd);
+}
+
 type HealthResponse = {
   status: string;
   database: string;

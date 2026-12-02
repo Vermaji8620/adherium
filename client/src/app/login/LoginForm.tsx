@@ -2,7 +2,7 @@
 
 import { FormEvent, useState, type AnimationEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { api } from '@/lib/api';
+import { api, prefetchOverview } from '@/lib/api';
 import styles from './page.module.css';
 
 const roleOptions = [
@@ -50,7 +50,17 @@ export default function LoginForm({
         method: 'POST',
         body: { email, password },
       });
-      await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      router.prefetch('/overview');
+      const prefetchPromise = prefetchOverview().catch((error) => {
+        console.warn('Could not prefetch Overview after sign-in.', error);
+      });
+      await Promise.all([
+        Promise.race([
+          prefetchPromise,
+          new Promise((resolve) => window.setTimeout(resolve, 5000)),
+        ]),
+        new Promise((resolve) => window.setTimeout(resolve, 2000)),
+      ]);
       setTransitioning(true);
     } catch (error) {
       setMessage(
