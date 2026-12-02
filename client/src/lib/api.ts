@@ -233,6 +233,13 @@ export type RespiratoryAnalyticsSummary = {
     cohorts: Record<AdherenceCohortId, number>;
   }>;
 };
+export type OverviewTrendSummary = {
+  weeks: Record<
+    'all' | 'asthma' | 'copd',
+    Array<{ controller: number; rescue: number }>
+  >;
+  daily: Record<AdherenceCohortId, Array<number | null>>;
+};
 type HealthResponse = {
   status: string;
   database: string;
@@ -358,6 +365,7 @@ type Boot = {
   }[];
   adherenceSummary?: MedicationAdherenceSummary;
   respiratoryAnalyticsSummary?: RespiratoryAnalyticsSummary;
+  overviewTrendSummary?: OverviewTrendSummary;
 };
 
 export function demoDateWindow(demoDataEnd: string, days: number) {
@@ -433,7 +441,7 @@ export async function loadBoot(
   selectedPatient?: string,
 ): Promise<Boot> {
   const pageResources: Record<string, string[]> = {
-    dashboard: ['patients', 'devices', 'adherence:7'],
+    dashboard: ['patients', 'devices', 'adherence:14'],
     'overview-history': ['adherence-older:42'],
     'overview-older-history': ['adherence-older:60'],
     patients: ['patients', 'devices', 'alerts', 'adherence:14'],

@@ -232,6 +232,162 @@ router.get(
 );
 
 router.get(
+  '/analytics/overview-trends',
+  handler(async (req, res) => {
+    const dateFilter = dates(req.query);
+    if (!dateFilter.$gte || !dateFilter.$lte)
+      fail('from and to dates are required.');
+    if (dateFilter.$gte > dateFilter.$lte)
+      fail('from must be earlier than or equal to to.');
+    if (dateFilter.$lte - dateFilter.$gte > 42 * 86_400_000)
+      fail('The Overview trend window cannot exceed 42 days.');
+
+    const startedAt = process.hrtime.bigint();
+    const endDay = Date.UTC(
+      dateFilter.$lte.getUTCFullYear(),
+      dateFilter.$lte.getUTCMonth(),
+      dateFilter.$lte.getUTCDate(),
+    );
+    const [patientCounts, trendAggregates] = await Promise.all([
+      Patient.aggregate([{ $group: { _id: '$cohort', count: { $sum: 1 } } }]),
+      AdherenceRecord.aggregate([
+        { $match: { date: dateFilter } },
+        {
+          $lookup: {
+            from: Patient.collection.name,
+            localField: 'patient',
+            foreignField: '_id',
+            as: 'patientRecord',
+          },
+        },
+        { $unwind: '$patientRecord' },
+        {
+          $project: {
+            patient: 1,
+            cohort: '$patientRecord.cohort',
+            taken: 1,
+            rescueUses: 1,
+            day: {
+              $dateToString: {
+                format: '%Y-%m-%d',
+                date: '$date',
+                timezone: 'UTC',
+              },
+            },
+            week: {
+              $floor: {
+                $divide: [
+                  { $subtract: [endDay, { $toLong: '$date' }] },
+                  7 * 86_400_000,
+                ],
+              },
+            },
+          },
+        },
+        {
+          $facet: {
+            weekly: [
+              {
+                $group: {
+                  _id: {
+                    patient: '$patient',
+                    cohort: '$cohort',
+                    week: '$week',
+                  },
+                  taken: { $sum: '$taken' },
+                  recordedDays: { $sum: 1 },
+                  rescueUses: { $sum: '$rescueUses' },
+                },
+              },
+              {
+                $group: {
+                  _id: { cohort: '$_id.cohort', week: '$_id.week' },
+                  adherenceSum: {
+                    $sum: {
+                      $divide: ['$taken', { $multiply: ['$recordedDays', 2] }],
+                    },
+                  },
+                  rescueUses: { $sum: '$rescueUses' },
+                },
+              },
+            ],
+            daily: [
+              {
+                $group: {
+                  _id: { cohort: '$cohort', day: '$day' },
+                  taken: { $sum: '$taken' },
+                  recordedPatients: { $sum: 1 },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    ]);
+    const queryMs = elapsedMs(startedAt);
+
+    const counts = { all: 0, asthma: 0, copd: 0 };
+    for (const { _id: cohort, count } of patientCounts) {
+      counts.all += count;
+      if (cohort === 'copd') counts.copd += count;
+      else if (String(cohort).startsWith('asthma')) counts.asthma += count;
+    }
+    const totals = Object.fromEntries(
+      Object.keys(counts).map((group) => [
+        group,
+        Array.from({ length: 6 }, () => ({ adherence: 0, rescue: 0 })),
+      ]),
+    );
+    const weeklyPatientTotals = trendAggregates[0]?.weekly || [];
+    for (const { _id, adherenceSum, rescueUses } of weeklyPatientTotals) {
+      const week = Number(_id.week);
+      if (!Number.isInteger(week) || week < 0 || week >= 6) continue;
+      const groups =
+        _id.cohort === 'copd'
+          ? ['copd', 'all']
+          : String(_id.cohort).startsWith('asthma')
+            ? ['asthma', 'all']
+            : ['all'];
+      for (const group of groups) {
+        totals[group][week].adherence += adherenceSum;
+        totals[group][week].rescue += rescueUses;
+      }
+    }
+    const weeks = Object.fromEntries(
+      Object.entries(totals).map(([group, values]) => [
+        group,
+        values.map((value) => ({
+          controller: counts[group] ? value.adherence / counts[group] : 0,
+          rescue: counts[group] ? value.rescue / counts[group] : 0,
+        })),
+      ]),
+    );
+    const dailyValues = new Map(
+      (trendAggregates[0]?.daily || []).map((entry) => [
+        `${entry._id.cohort}:${entry._id.day}`,
+        entry,
+      ]),
+    );
+    const dailyByCohort = Object.fromEntries(
+      ['asthma-adult', 'asthma-pediatric', 'copd'].map((cohort) => [
+        cohort,
+        Array.from({ length: 36 }, (_, index) => {
+          const day = new Date(endDay - (35 - index) * 86_400_000)
+            .toISOString()
+            .slice(0, 10);
+          const item = dailyValues.get(`${cohort}:${day}`);
+          return item?.recordedPatients
+            ? item.taken / (item.recordedPatients * 2)
+            : null;
+        }),
+      ]),
+    );
+    res.set('Server-Timing', `query;dur=${queryMs.toFixed(1)}`);
+    res.json({ weeks, daily: dailyByCohort });
+  }),
+);
+
+router.get(
   '/analytics/respiratory-summary',
   handler(async (req, res) => {
     const dateFilter = dates(req.query);

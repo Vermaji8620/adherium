@@ -58,6 +58,7 @@ test('every registered page API endpoint rejects unauthenticated requests', asyn
     ['get', '/api/v1/adherence'],
     ['get', '/api/v1/analytics/adherence-summary'],
     ['get', '/api/v1/analytics/adherence-summary/day'],
+    ['get', '/api/v1/analytics/overview-trends'],
     ['get', '/api/v1/analytics/respiratory-summary'],
     ['get', '/api/v1/analytics/overview'],
     ['get', '/api/v1/alerts'],

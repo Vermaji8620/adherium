@@ -11,6 +11,7 @@ import {
   loadBoot,
   projectDemoTimestamp,
   type MedicationAdherenceDayDetail,
+  type OverviewTrendSummary,
   type PatientRecord,
 } from '@/lib/api';
 
@@ -74,6 +75,7 @@ declare global {
     __ADHERIUM_LOAD_ADHERENCE_DAY__?: (
       daysAgo: number,
     ) => Promise<MedicationAdherenceDayDetail>;
+    __ADHERIUM_LOAD_OVERVIEW_TRENDS__?: () => Promise<void>;
     __ADHERIUM_REFRESH_OVERVIEW__?: () => void;
   }
 }
@@ -290,6 +292,14 @@ export default function PrototypeExperience({
           return api<MedicationAdherenceDayDetail>(
             `/analytics/adherence-summary/day?date=${encodeURIComponent(date.toISOString())}`,
           );
+        };
+        window.__ADHERIUM_LOAD_OVERVIEW_TRENDS__ = async () => {
+          const { from, to } = demoDateWindow(boot.demoDataEnd, 42);
+          const summary = await api<OverviewTrendSummary>(
+            `/analytics/overview-trends?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
+          );
+          boot.overviewTrendSummary = summary;
+          window.__ADHERIUM_REFRESH_OVERVIEW__?.();
         };
         window.__ADHERIUM_ENSURE_OVERVIEW_RANGE__ = async (days) => {
           const requiredDays = days * 2;
@@ -514,15 +524,9 @@ export default function PrototypeExperience({
         }
         root.style.visibility = 'visible';
         if (route.page === 'dashboard') {
-          void loadBoot('overview-history')
-            .then((history) => {
-              if (activePage !== 'dashboard') return;
-              mergeBootData(boot, history);
-              window.__ADHERIUM_REFRESH_OVERVIEW__?.();
-            })
-            .catch((error) =>
-              console.error('Could not load Overview chart history.', error),
-            );
+          void window
+            .__ADHERIUM_LOAD_OVERVIEW_TRENDS__()
+            .catch((error) => notifyError(error));
         }
       })
       .catch(notifyError);

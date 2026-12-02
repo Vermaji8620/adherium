@@ -859,18 +859,20 @@ function drawTrend(animate) {
   const el = $('#bars');
   const ctrl = ST.trendMode === 'controller';
   el.classList.toggle('has-target', ctrl);
-  if (window.__ADHERIUM_BOOT__.historyDays < 42) {
+  const trendGroups = window.__ADHERIUM_BOOT__.overviewTrendSummary?.weeks;
+  const trendGroup = ST.cohort === 'asthma' ? 'asthma' : ST.cohort;
+  const selectedWeeks = trendGroups?.[trendGroup];
+  if (!selectedWeeks || selectedWeeks.length < 6) {
     el.innerHTML =
-      '<div class="empty"><b>Loading history</b>Six-week trends will appear as the remaining adherence history loads.</div>';
+      '<div class="empty"><b>Loading trends</b>Six-week trends will appear as the summary loads.</div>';
     $('#tr-big').textContent = '…';
     $('#tr-sub').textContent = 'Loading six-week history';
     $('#tr-leg').innerHTML = '';
     return;
   }
   const weeks = [5, 4, 3, 2, 1, 0].map((k) => {
-    const v = ctrl
-      ? P.reduce((a, p) => a + adh(p, k * 7, k * 7 + 7), 0) / P.length
-      : P.reduce((a, p) => a + rescueSum(p, k * 7, k * 7 + 7), 0) / P.length;
+    const summaryWeek = selectedWeeks[5 - k];
+    const v = ctrl ? summaryWeek.controller : summaryWeek.rescue;
     return { k, v, lbl: k === 0 ? 'This wk' : k + 'w ago' };
   });
   const max = ctrl
@@ -1095,21 +1097,20 @@ function drawCohorts(animate) {
     H = 150,
     pad = 22;
   const svg = $('#lc');
-  if (window.__ADHERIUM_BOOT__.historyDays < 36) {
+  const cohortDaily = window.__ADHERIUM_BOOT__.overviewTrendSummary?.daily;
+  if (!cohortDaily) {
     svg.innerHTML =
-      '<text x="300" y="75" text-anchor="middle" fill="var(--muted)">Loading adherence history…</text>';
+      '<text x="300" y="75" text-anchor="middle" fill="var(--muted)">Loading adherence trends…</text>';
     return;
   }
   const series = COHORTS.map((c) => {
-    const ps = PATIENTS.filter((p) => p.cohort.id === c.id);
-    const daily = Array.from({ length: 36 }, (_, i) => {
-      const values = ps
-        .map((p) => p.doses[DAYS - 36 + i])
-        .filter(Number.isFinite);
-      return values.length
-        ? values.reduce((sum, value) => sum + value, 0) / (values.length * 2)
-        : Number.NaN;
-    });
+    const cohortId =
+      c.id === 'asthma-a'
+        ? 'asthma-adult'
+        : c.id === 'asthma-p'
+          ? 'asthma-pediatric'
+          : c.id;
+    const daily = cohortDaily[cohortId] || [];
     return {
       c,
       v: Array.from({ length: 30 }, (_, i) => {
