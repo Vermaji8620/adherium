@@ -385,7 +385,7 @@ export async function loadBoot(
     patients: ['patients', 'devices', 'alerts', 'adherence:14'],
     'patients-history': ['adherence-older:30'],
     'patient-profile': ['patients'],
-    devices: ['patients', 'devices', 'adherence:30'],
+    devices: ['patients', 'devices'],
     'medication-adherence': [
       'patients',
       'devices',
