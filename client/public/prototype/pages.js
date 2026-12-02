@@ -1718,6 +1718,37 @@ const TPL = {
 };
 let RP = { sel: null };
 function reportStats(r) {
+  if (
+    r.snapshot?.metricsVersion === 1 &&
+    Array.isArray(r.snapshot.patientRows)
+  ) {
+    const patientRows = Array.isArray(r.snapshot.patientRows)
+      ? r.snapshot.patientRows
+      : [];
+    const devices = Array.isArray(r.snapshot.devices) ? r.snapshot.devices : [];
+    const deviceCount = (status) =>
+      devices.find((device) => device._id === status)?.count || 0;
+    return {
+      P: patientRows.map((row) => ({
+        id: row.patient_id,
+        cohort: { short: row.cohort },
+        status: row.inhaler,
+        battery: row.battery,
+        adherence: Number(row.adherence) || 0,
+        rescueUses: Number(row.rescue_uses) || 0,
+      })),
+      adh: Number(r.snapshot.adherence) || 0,
+      on: Number(r.snapshot.onTrack) || 0,
+      fu: Number(r.snapshot.needsFollowUp) || 0,
+      conn: deviceCount('connected'),
+      off: deviceCount('offline'),
+      low: Number(r.snapshot.lowBattery) || 0,
+      res: Number(r.snapshot.rescueUses) || 0,
+      ack: Number(r.snapshot.acknowledgedAlerts) || 0,
+      open: Number(r.snapshot.openAlerts) || 0,
+      notes: Number(r.snapshot.notes) || 0,
+    };
+  }
   const P = PATIENTS.filter(
     (p) =>
       r.cohort === 'all' || (r.cohort === 'copd') === (p.cohort.id === 'copd'),
@@ -1757,6 +1788,7 @@ function showCsvCopyModal(filename, contents) {
 }
 PAGES.reports = () => {
   const w = $('#work');
+  let legacyDetailsLoaded = false;
   if (!RP.sel && DB.reports[0]) RP.sel = DB.reports[0].id;
   w.innerHTML =
     head('Reports & Insights', 'Reports', '') +
@@ -1792,7 +1824,38 @@ PAGES.reports = () => {
         '<div class="empty"><b>No reports yet</b>Choose a template above to generate one.</div>';
       return;
     }
+    const hasSavedMetrics =
+      r.snapshot?.metricsVersion === 1 && Array.isArray(r.snapshot.patientRows);
+    if (!hasSavedMetrics && !legacyDetailsLoaded) {
+      el.innerHTML =
+        '<div class="empty"><b>Report details are not saved yet</b>Load this older report’s data to view its details.</div><button class="btn" id="rp-load-details">Load report details</button>';
+      $('#rp-load-details').onclick = async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        button.textContent = 'Loading report details…';
+        try {
+          await window.__ADHERIUM_ENSURE_PAGE_DATA__('reports-details');
+          legacyDetailsLoaded = true;
+          doc();
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = 'Load report details';
+          window.__ADHERIUM_SHOW_ERROR__?.(error);
+        }
+      };
+      return;
+    }
     const s = reportStats(r);
+    const snapshotBacked = hasSavedMetrics;
+    const patientAdherence = (patient) =>
+      snapshotBacked ? patient.adherence : adh(patient, 0, r.range);
+    const patientRescueUses = (patient) =>
+      snapshotBacked ? patient.rescueUses : rescueSum(patient, 0, r.range);
+    const patientDeviceTag = (patient) => {
+      if (!snapshotBacked) return devTag(patient);
+      const [label, color] = DEV[patient.status] || ['Unavailable', '#8A8A8A'];
+      return `<span class="st" style="--c:${color}">${label}</span>`;
+    };
     el.innerHTML = `<div class="card-h" style="align-items:flex-start"><div><div class="k">${r.id}. Generated ${fmtDate(r.at)}. Synthetic demo data</div><h2 style="font-size:26px;font-weight:500;margin-top:4px">${TPL[r.tpl][0]}</h2></div><div class="btnrow"><button class="btn" id="rd-csv">CSV</button><button class="btn dk" id="rd-md">Export report</button><button class="btn" id="rd-del" aria-label="Delete report">${ic('x')}</button></div></div>
       <div class="kpis" style="margin-top:8px">${(r.tpl === 'devices'
         ? [
@@ -1850,11 +1913,11 @@ PAGES.reports = () => {
         .map(([c, l]) => `<span><i class="${c}"></i>${l}</span>`)
         .join('')}</div>
       <div class="rt-wrap"><table class="rt"><thead><tr><th>Patient</th><th>Cohort</th><th class="r">Adherence</th><th class="r">Rescue</th><th>Inhaler</th></tr></thead><tbody>${s.P.slice()
-        .sort((a, b) => adh(a, 0, r.range) - adh(b, 0, r.range))
+        .sort((a, b) => patientAdherence(a) - patientAdherence(b))
         .slice(0, 6)
         .map(
           (p) =>
-            `<tr data-id="${p.id}"><td class="pri" data-l="Patient">${p.id}</td><td data-l="Cohort">${p.cohort.short}</td><td class="r" data-l="Adherence">${pct(adh(p, 0, r.range))}</td><td class="r" data-l="Rescue">${rescueSum(p, 0, r.range)}</td><td data-l="Inhaler">${devTag(p)}</td></tr>`,
+            `<tr data-id="${p.id}"><td class="pri" data-l="Patient">${p.id}</td><td data-l="Cohort">${p.cohort.short}</td><td class="r" data-l="Adherence">${pct(patientAdherence(p))}</td><td class="r" data-l="Rescue">${patientRescueUses(p)}</td><td data-l="Inhaler">${patientDeviceTag(p)}</td></tr>`,
         )
         .join(
           '',

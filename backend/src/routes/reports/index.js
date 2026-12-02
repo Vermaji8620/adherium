@@ -55,6 +55,7 @@ async function reportPatientRows(
       .lean());
   const patientIds = patients.map((patient) => patient._id);
   const from = new Date(referenceDate.getTime() - rangeDays * 864e5);
+  const recentFrom = new Date(referenceDate.getTime() - 7 * 864e5);
   const [adherence, devices] = await Promise.all([
     AdherenceRecord.aggregate([
       { $match: { patient: { $in: patientIds }, date: { $gte: from } } },
@@ -64,11 +65,16 @@ async function reportPatientRows(
           taken: { $sum: '$taken' },
           scheduled: { $sum: '$scheduled' },
           rescueUses: { $sum: '$rescueUses' },
+          recentRescueUses: {
+            $sum: {
+              $cond: [{ $gte: ['$date', recentFrom] }, '$rescueUses', 0],
+            },
+          },
         },
       },
     ]),
     Device.find({ patient: { $in: patientIds } })
-      .select('patient connectivity')
+      .select('patient connectivity battery')
       .lean(),
   ]);
   const adherenceByPatient = new Map(
@@ -81,6 +87,7 @@ async function reportPatientRows(
   return patients.map((patient) => {
     const totals = adherenceByPatient.get(String(patient._id));
     const device = deviceByPatient.get(String(patient._id));
+    const connectivity = device?.connectivity || patient.status;
     return {
       patient_id: patient.externalId,
       cohort: cohortLabel(patient.cohort),
@@ -90,6 +97,17 @@ async function reportPatientRows(
       rescue_uses: totals?.rescueUses || 0,
       inhaler: device?.connectivity || 'unavailable',
       data_status: patient.synthetic === false ? 'recorded' : 'synthetic demo',
+      battery: device?.battery ?? patient.battery,
+      on_track:
+        Boolean(totals?.scheduled) &&
+        totals.taken / totals.scheduled >= 0.8 &&
+        (totals.recentRescueUses || 0) < 6 &&
+        connectivity !== 'offline',
+      needs_follow_up:
+        connectivity !== 'offline' &&
+        (!totals?.scheduled ||
+          totals.taken / totals.scheduled < 0.8 ||
+          (totals.recentRescueUses || 0) >= 6),
     };
   });
 }
@@ -154,7 +172,7 @@ router.post(
     const pids = ps.map((p) => p._id),
       createdAt = new Date(),
       from = new Date(createdAt.getTime() - days * 864e5);
-    const [a, d, alerts, notes] = await Promise.all([
+    const [a, d, alertStatuses, notes] = await Promise.all([
       AdherenceRecord.aggregate([
         { $match: { patient: { $in: pids }, date: { $gte: from } } },
         {
@@ -170,19 +188,29 @@ router.post(
         { $match: { patient: { $in: pids } } },
         { $group: { _id: '$connectivity', count: { $sum: 1 } } },
       ]),
-      Alert.countDocuments({ patient: { $in: pids } }),
+      Alert.aggregate([
+        { $match: { patient: { $in: pids } } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
       CareNote.countDocuments({ patient: { $in: pids } }),
     ]);
+    const patientRows = await reportPatientRows(cohort, days, createdAt, ps);
     const stats = {
+      metricsVersion: 1,
       patients: ps.length,
       adherence: a[0]?.scheduled ? a[0].taken / a[0].scheduled : 0,
       rescueUses: a[0]?.rescue || 0,
       devices: d,
-      alerts,
+      alerts: alertStatuses.reduce((total, item) => total + item.count, 0),
+      openAlerts: alertStatuses.find((item) => item._id === 'open')?.count || 0,
+      acknowledgedAlerts:
+        alertStatuses.find((item) => item._id === 'ack')?.count || 0,
       notes,
+      onTrack: patientRows.filter((row) => row.on_track).length,
+      needsFollowUp: patientRows.filter((row) => row.needs_follow_up).length,
+      lowBattery: patientRows.filter((row) => row.battery < 26).length,
       generatedFrom: 'stored synthetic records',
     };
-    const patientRows = await reportPatientRows(cohort, days, createdAt, ps);
     const item = await Report.create({
       externalId: await nextReportId(),
       type: b.type,

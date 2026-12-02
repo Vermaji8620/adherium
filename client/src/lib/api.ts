@@ -446,26 +446,37 @@ export async function loadBoot(
     ],
     alerts: ['patients', 'devices', 'alerts', 'adherence:14'],
     'care-team': ['patients', 'alerts', 'notes'],
-    reports: [
+    reports: ['reports'],
+    'reports-details': [
       'patients',
       'devices',
       'adherence:90',
       'alerts',
       'notes',
-      'reports',
     ],
     'data-management': ['imports', 'audit', 'integrations', 'firmware'],
   };
   const requested = pageResources[page] || pageResources.dashboard;
-  const healthPromise = cachedResource<HealthResponse>('health', async () => {
-    const response = await fetch('/health', { cache: 'no-store' });
-    if (!response.ok)
-      throw new Error(`Backend health check failed (${response.status}).`);
-    const health = (await response.json()) as HealthResponse;
-    if (!health.demoDataEnd)
-      throw new Error('The backend did not provide the demo data period.');
-    return health;
-  });
+  const healthPromise =
+    page === 'reports'
+      ? Promise.resolve<HealthResponse>({
+          status: 'not checked',
+          database: 'not checked',
+          demoDataEnd: new Date().toISOString().slice(0, 10),
+        })
+      : cachedResource<HealthResponse>('health', async () => {
+          const response = await fetch('/health', { cache: 'no-store' });
+          if (!response.ok)
+            throw new Error(
+              `Backend health check failed (${response.status}).`,
+            );
+          const health = (await response.json()) as HealthResponse;
+          if (!health.demoDataEnd)
+            throw new Error(
+              'The backend did not provide the demo data period.',
+            );
+          return health;
+        });
   await Promise.all(
     requested.map(async (resource) => {
       const [name, daysText] = resource.split(':');
