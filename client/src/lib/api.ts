@@ -215,6 +215,24 @@ export type MedicationAdherenceDayDetail = {
     cohort: AdherenceCohortId;
   }>;
 };
+export type RespiratoryAnalyticsSummary = {
+  patientMetrics: Array<{
+    externalId: string;
+    cohort: AdherenceCohortId;
+    adherence30: number;
+    rescueUses30: number;
+    symptomFreeDays30: number;
+  }>;
+  ranges: Record<
+    7 | 14 | 30,
+    {
+      cohorts: Record<AdherenceCohortId, number[]>;
+    }
+  >;
+  weeks: Array<{
+    cohorts: Record<AdherenceCohortId, number>;
+  }>;
+};
 type HealthResponse = {
   status: string;
   database: string;
@@ -226,6 +244,7 @@ type ResourceName =
   | 'adherence'
   | 'adherence-older'
   | 'adherence-summary'
+  | 'respiratory-analytics-summary'
   | 'alerts'
   | 'notes'
   | 'reports'
@@ -240,6 +259,7 @@ type RawData = {
   devices?: DeviceRecord[];
   adherence: Map<string, AdherenceRecord>;
   adherenceSummary?: MedicationAdherenceSummary;
+  respiratoryAnalyticsSummary?: RespiratoryAnalyticsSummary;
   alerts?: AlertRecord[];
   notes?: NoteRecord[];
   reports?: ReportRecord[];
@@ -335,6 +355,7 @@ type Boot = {
     hour?: number;
   }[];
   adherenceSummary?: MedicationAdherenceSummary;
+  respiratoryAnalyticsSummary?: RespiratoryAnalyticsSummary;
 };
 
 export function demoDateWindow(demoDataEnd: string, days: number) {
@@ -421,8 +442,7 @@ export async function loadBoot(
     'respiratory-analytics': [
       'patients',
       'devices',
-      'adherence:84',
-      'events:30',
+      'respiratory-analytics-summary:84',
     ],
     alerts: ['patients', 'devices', 'alerts', 'adherence:30'],
     'care-team': ['patients', 'devices', 'alerts', 'notes', 'adherence:30'],
@@ -501,6 +521,14 @@ export async function loadBoot(
             );
             rawData.patients = summary.patients;
             return (rawData.adherenceSummary = summary);
+          }
+          case 'respiratory-analytics-summary': {
+            const health = await healthPromise;
+            const { from, to } = demoDateWindow(health.demoDataEnd, days);
+            return (rawData.respiratoryAnalyticsSummary =
+              await api<RespiratoryAnalyticsSummary>(
+                `/analytics/respiratory-summary?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
+              ));
           }
           case 'adherence-older': {
             const health = await healthPromise;
@@ -718,6 +746,7 @@ export async function loadBoot(
       hour: event.hour,
     })),
     adherenceSummary: rawData.adherenceSummary,
+    respiratoryAnalyticsSummary: rawData.respiratoryAnalyticsSummary,
     db: {
       alerts: Object.fromEntries(
         alertRows.map((alert) => [

@@ -29,6 +29,9 @@ const {
   buildAdherenceDayDetail,
   buildAdherenceSummary,
 } = require('../../services/adherence-summary');
+const {
+  buildRespiratoryAnalyticsSummary,
+} = require('../../services/respiratory-analytics-summary');
 const elapsedMs = (startedAt) =>
   Number(process.hrtime.bigint() - startedAt) / 1e6;
 
@@ -225,6 +228,54 @@ router.get(
         }),
       ),
     });
+  }),
+);
+
+router.get(
+  '/analytics/respiratory-summary',
+  handler(async (req, res) => {
+    const dateFilter = dates(req.query);
+    if (!dateFilter.$gte || !dateFilter.$lte)
+      fail('from and to dates are required.');
+    if (dateFilter.$gte > dateFilter.$lte)
+      fail('from must be earlier than or equal to to.');
+    if (dateFilter.$lte - dateFilter.$gte > 90 * 86_400_000)
+      fail('The respiratory analytics window cannot exceed 90 days.');
+
+    const endDay = new Date(dateFilter.$lte);
+    endDay.setUTCHours(0, 0, 0, 0);
+    const eventFrom = new Date(endDay.getTime() - 30 * 86_400_000);
+    const startedAt = process.hrtime.bigint();
+    const [patients, adherence, rescueEvents] = await Promise.all([
+      Patient.find({})
+        .select('_id externalId cohort')
+        .sort({ externalId: 1 })
+        .lean(),
+      AdherenceRecord.find({ date: dateFilter })
+        .select('patient date taken rescueUses')
+        .lean(),
+      InhalerEvent.find({
+        type: 'rescue-use',
+        occurredAt: { $gte: eventFrom, $lte: dateFilter.$lte },
+      })
+        .select('patient occurredAt hour')
+        .lean(),
+    ]);
+    const queryMs = elapsedMs(startedAt);
+    const summarizeStartedAt = process.hrtime.bigint();
+    const summary = buildRespiratoryAnalyticsSummary({
+      patients,
+      adherence,
+      rescueEvents,
+      from: dateFilter.$gte,
+      to: dateFilter.$lte,
+    });
+    const summarizeMs = elapsedMs(summarizeStartedAt);
+    res.set(
+      'Server-Timing',
+      `query;dur=${queryMs.toFixed(1)}, summarize;dur=${summarizeMs.toFixed(1)}`,
+    );
+    res.json(summary);
   }),
 );
 

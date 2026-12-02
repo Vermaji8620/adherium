@@ -176,6 +176,8 @@ function mergeBootData(current: Boot, next: Boot) {
   if (loaded.has('overview')) current.overview = next.overview;
   if (loaded.has('adherence-summary'))
     current.adherenceSummary = next.adherenceSummary;
+  if (loaded.has('respiratory-analytics-summary'))
+    current.respiratoryAnalyticsSummary = next.respiratoryAnalyticsSummary;
   if (next.patientId) current.patientId = next.patientId;
   current.loadedResources = [
     ...new Set([...current.loadedResources, ...next.loadedResources]),

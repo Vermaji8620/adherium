@@ -1049,21 +1049,33 @@ PAGES['medication-adherence'] = () => {
 let RA = { coh: 'all' };
 PAGES['respiratory-analytics'] = () => {
   const w = $('#work');
+  const summary = window.__ADHERIUM_BOOT__.respiratoryAnalyticsSummary;
   const P = PATIENTS.filter(
     (p) => RA.coh === 'all' || (RA.coh === 'copd') === (p.cohort.id === 'copd'),
   );
   const days = ST.range;
+  const sourceCohort = {
+    'asthma-a': 'asthma-adult',
+    'asthma-p': 'asthma-pediatric',
+    copd: 'copd',
+  };
+  const selectedCohorts = COHORTS.filter(
+    (cohort) =>
+      RA.coh === 'all' || (RA.coh === 'copd') === (cohort.id === 'copd'),
+  );
+  const metricsByPatient = new Map(
+    summary.patientMetrics.map((patient) => [patient.externalId, patient]),
+  );
   const hours = Array(24).fill(0);
-  P.forEach((p) => rescueHours(p, days).forEach((h) => hours[h]++));
+  selectedCohorts.forEach((cohort) => {
+    const cohortHours =
+      summary.ranges[days].cohorts[sourceCohort[cohort.id]] || [];
+    cohortHours.forEach((count, hour) => (hours[hour] += count));
+  });
   const totR = hours.reduce((a, b) => a + b, 0);
   const night = hours.slice(0, 6).reduce((a, b) => a + b, 0);
-  const sfd = P.map(
-    (p) =>
-      p.rescue
-        .slice(-30)
-        .filter(Number.isFinite)
-        .filter((uses) => uses === 0).length,
-  );
+  const rescuePerPatientPerWeek = P.length ? totR / P.length / (days / 7) : 0;
+  const sfd = P.map((p) => metricsByPatient.get(p.id)?.symptomFreeDays30 || 0);
   const sortedSfd = sfd.slice().sort((a, b) => a - b);
   const medianSfd = sortedSfd.length
     ? sortedSfd[Math.floor(sortedSfd.length / 2)]
@@ -1084,7 +1096,7 @@ PAGES['respiratory-analytics'] = () => {
         .join('')}</div>`,
     ) +
     `
-    <div class="kpis"><div class="kpi"><span class="k">Rescue uses, ${days} days</span><b data-count="${totR}">0</b></div><div class="kpi dk"><span class="k">Overnight share, 00:00–06:00</span><b><span data-count="${totR ? ((night / totR) * 100).toFixed(1) : 0}" data-dec="1">0</span><small style="color:#9A9A9A">%</small></b></div><div class="kpi"><span class="k">Rescue uses per patient per week</span><b data-count="${(totR / P.length / (days / 7)).toFixed(2)}" data-dec="2">0</b></div><div class="kpi bl"><span class="k">Median symptom-free days, 30 d</span><b data-count="${medianSfd}">0</b></div></div>
+    <div class="kpis"><div class="kpi"><span class="k">Rescue uses, ${days} days</span><b data-count="${totR}">0</b></div><div class="kpi dk"><span class="k">Overnight share, 00:00–06:00</span><b><span data-count="${totR ? ((night / totR) * 100).toFixed(1) : 0}" data-dec="1">0</span><small style="color:#9A9A9A">%</small></b></div><div class="kpi"><span class="k">Rescue uses per patient per week</span><b data-count="${rescuePerPatientPerWeek.toFixed(2)}" data-dec="2">0</b></div><div class="kpi bl"><span class="k">Median symptom-free days, 30 d</span><b data-count="${medianSfd}">0</b></div></div>
     <div class="grid">
       <section class="card c5"><div class="card-h"><div><h2>Rescue use by hour</h2><div class="k">Each bar is one hour of the day. Grey marks overnight use, 00:00 to 06:00</div></div></div><svg class="clock" id="ra-clock" viewBox="0 0 320 320" style="width:100%;max-width:340px;display:block;margin:0 auto"></svg></section>
       <section class="card c7"><div class="card-h"><div><h2>Adherence against rescue use</h2><div class="k">Each point is a patient over 30 days. Click one to open the profile</div></div><div class="legend">${COHORTS.map((c) => `<span><i style="background:${c.id === 'asthma-p' ? '#7FB7F7' : c.color}"></i>${c.short}</span>`).join('')}</div></div><svg id="ra-sc" viewBox="0 0 640 320" style="width:100%;height:auto;display:block"></svg></section>
@@ -1130,7 +1142,14 @@ PAGES['respiratory-analytics'] = () => {
     });
   // scatter
   const sc = $('#ra-sc');
-  const pts = P.map((p) => ({ p, x: adh(p, 0, 30), y: rescueSum(p, 0, 30) }));
+  const pts = P.map((p) => {
+    const metrics = metricsByPatient.get(p.id);
+    return {
+      p,
+      x: metrics?.adherence30 || 0,
+      y: metrics?.rescueUses30 || 0,
+    };
+  });
   const ymax = Math.max(...pts.map((d) => d.y), 4);
   const X = (v) => 50 + ((v - 0.3) / 0.7) * 570,
     Y = (v) => 290 - (v / ymax) * 270;
@@ -1173,22 +1192,14 @@ PAGES['respiratory-analytics'] = () => {
   const series = COHORTS.filter(
     (c) => RA.coh === 'all' || (RA.coh === 'copd') === (c.id === 'copd'),
   ).map((c) => {
-    const ps = PATIENTS.filter((p) => p.cohort.id === c.id);
     return {
       c,
-      v: Array.from(
-        { length: 12 },
-        (_, k) =>
-          ps.reduce(
-            (a, p) => a + rescueSum(p, (11 - k) * 7, (11 - k) * 7 + 7),
-            0,
-          ) / ps.length,
-      ),
+      v: summary.weeks.map((week) => week.cohorts[sourceCohort[c.id]] || 0),
     };
   });
   const all = series.flatMap((x) => x.v);
   const lo = 0,
-    hi = Math.max(...all) * 1.15;
+    hi = Math.max(...all, 1) * 1.15;
   const tx = (i) => 30 + (i / 11) * (W - 50),
     ty = (v) => H - 24 - ((v - lo) / (hi - lo)) * (H - 40);
   let t = [0, hi / 2, hi]
