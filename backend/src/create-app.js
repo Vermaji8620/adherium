@@ -30,6 +30,14 @@ function createApp(options = {}) {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  app.use('/api/v1', (req, res, next) => {
+    if (req.get('x-adherium-perf-scope') === 'overview-history') {
+      res.locals.overviewHistoryTiming = {
+        requestStartedAt: process.hrtime.bigint(),
+      };
+    }
+    next();
+  });
   app.use('/api/v1/auth', createAuthRouter(auth));
   app.use('/api/v1', requireAuth(auth), ensureDatabase, protectedApi);
   app.use(notFound);

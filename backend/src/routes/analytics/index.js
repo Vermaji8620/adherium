@@ -25,6 +25,8 @@ const {
 } = require('../shared');
 const router = express.Router();
 const { TODAY: DEMO_DATA_END } = require('../../seed/generate');
+const elapsedMs = (startedAt) =>
+  Number(process.hrtime.bigint() - startedAt) / 1e6;
 
 router.get(
   '/events',
@@ -54,6 +56,11 @@ router.get(
 router.get(
   '/adherence',
   handler(async (req, res) => {
+    const measureOverviewHistory =
+      req.get('x-adherium-perf-scope') === 'overview-history';
+    const handlerStartedAt = measureOverviewHistory
+      ? process.hrtime.bigint()
+      : undefined;
     const filter = {},
       d = dates(req.query);
     if (req.query.patient) {
@@ -66,15 +73,56 @@ router.get(
       filter.patient = { $in: ps.map((x) => x._id) };
     }
     const { page, limit, skip } = pageQuery(req.query, 5000);
+    const findStartedAt = measureOverviewHistory
+      ? process.hrtime.bigint()
+      : undefined;
+    const findPromise = AdherenceRecord.find(filter)
+      .populate('patient', 'externalId cohort')
+      .sort({ date: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean();
+    const countStartedAt = measureOverviewHistory
+      ? process.hrtime.bigint()
+      : undefined;
+    const countPromise = AdherenceRecord.countDocuments(filter);
+    let findMs;
+    let countMs;
     const [items, total] = await Promise.all([
-      AdherenceRecord.find(filter)
-        .populate('patient', 'externalId cohort')
-        .sort({ date: -1, _id: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      AdherenceRecord.countDocuments(filter),
+      findPromise.then((rows) => {
+        if (findStartedAt) findMs = elapsedMs(findStartedAt);
+        return rows;
+      }),
+      countPromise.then((count) => {
+        if (countStartedAt) countMs = elapsedMs(countStartedAt);
+        return count;
+      }),
     ]);
+
+    if (handlerStartedAt) {
+      const timing = res.locals.overviewHistoryTiming;
+      const dbConnectMs = timing?.dbConnectMs ?? 0;
+      const requestStartedAt = timing?.requestStartedAt ?? handlerStartedAt;
+      res.set(
+        'Server-Timing',
+        `db-connect;dur=${dbConnectMs.toFixed(1)}, find;dur=${findMs.toFixed(1)}, count;dur=${countMs.toFixed(1)}, backend;dur=${elapsedMs(requestStartedAt).toFixed(1)}`,
+      );
+      res.on('finish', () => {
+        console.info(
+          '[overview-history-timing]',
+          JSON.stringify({
+            dbConnectMs,
+            findMs,
+            countMs,
+            backendMs: elapsedMs(requestStartedAt),
+            page,
+            limit,
+            rows: items.length,
+            total,
+          }),
+        );
+      });
+    }
     res.json({ items, page, limit, total });
   }),
 );

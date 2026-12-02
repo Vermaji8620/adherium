@@ -90,9 +90,11 @@ export async function api<T>(
 export async function allPages<T>(
   path: string,
   requestedLimit = 100,
+  headers?: HeadersInit,
 ): Promise<T[]> {
   const first = await api<ApiEnvelope<T>>(
     `${path}${path.includes('?') ? '&' : '?'}page=1&limit=${requestedLimit}`,
+    { headers },
   );
   const items = first.items || [];
   const total = first.total || items.length;
@@ -109,6 +111,7 @@ export async function allPages<T>(
         pageNumbers.map((page) =>
           api<ApiEnvelope<T>>(
             `${path}${path.includes('?') ? '&' : '?'}page=${page}&limit=${limit}`,
+            { headers },
           ),
         ),
       )),
@@ -482,9 +485,14 @@ export async function loadBoot(
               rawData.adherenceDays,
             ).from;
             const to = new Date(recentStart.getTime() - 1);
+            const timingHeaders =
+              page === 'overview-history' && days === 42
+                ? { 'x-adherium-perf-scope': 'overview-history' }
+                : undefined;
             const rows = await allPages<AdherenceRecord>(
               `/adherence?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
               5000,
+              timingHeaders,
             );
             for (const row of rows) {
               const id = patientId(row.patient);
