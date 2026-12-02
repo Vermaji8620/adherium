@@ -187,6 +187,34 @@ type EventRecord = {
   hour?: number;
   synthetic?: boolean;
 };
+export type AdherenceCohortId = 'asthma-adult' | 'asthma-pediatric' | 'copd';
+export type AdherenceGroupId = 'all' | 'asthma' | 'copd';
+export type MedicationAdherenceSummary = {
+  patients: PatientRecord[];
+  days: Array<{
+    daysAgo: number;
+    cohorts: Record<AdherenceCohortId, { taken: number; recordedDays: number }>;
+  }>;
+  ranges: Record<
+    7 | 14 | 30,
+    Record<
+      AdherenceGroupId,
+      {
+        overall: number;
+        morning: number;
+        evening: number;
+        bandCounts: number[];
+      }
+    >
+  >;
+};
+export type MedicationAdherenceDayDetail = {
+  cohorts: Record<AdherenceCohortId, { taken: number; recordedDays: number }>;
+  missedPatients: Array<{
+    externalId: string;
+    cohort: AdherenceCohortId;
+  }>;
+};
 type HealthResponse = {
   status: string;
   database: string;
@@ -197,6 +225,7 @@ type ResourceName =
   | 'devices'
   | 'adherence'
   | 'adherence-older'
+  | 'adherence-summary'
   | 'alerts'
   | 'notes'
   | 'reports'
@@ -210,6 +239,7 @@ type RawData = {
   patients?: PatientRecord[];
   devices?: DeviceRecord[];
   adherence: Map<string, AdherenceRecord>;
+  adherenceSummary?: MedicationAdherenceSummary;
   alerts?: AlertRecord[];
   notes?: NoteRecord[];
   reports?: ReportRecord[];
@@ -304,6 +334,7 @@ type Boot = {
     occurredAt: string;
     hour?: number;
   }[];
+  adherenceSummary?: MedicationAdherenceSummary;
 };
 
 export function demoDateWindow(demoDataEnd: string, days: number) {
@@ -386,12 +417,7 @@ export async function loadBoot(
     'patients-history': ['adherence-older:30'],
     'patient-profile': ['patients'],
     devices: ['patients', 'devices'],
-    'medication-adherence': [
-      'patients',
-      'devices',
-      'adherence:60',
-      'events:30',
-    ],
+    'medication-adherence': ['adherence-summary:56'],
     'respiratory-analytics': [
       'patients',
       'devices',
@@ -466,6 +492,15 @@ export async function loadBoot(
             }
             rawData.adherenceDays = Math.max(rawData.adherenceDays, days);
             return rows;
+          }
+          case 'adherence-summary': {
+            const health = await healthPromise;
+            const { from, to } = demoDateWindow(health.demoDataEnd, days);
+            const summary = await api<MedicationAdherenceSummary>(
+              `/analytics/adherence-summary?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`,
+            );
+            rawData.patients = summary.patients;
+            return (rawData.adherenceSummary = summary);
           }
           case 'adherence-older': {
             const health = await healthPromise;
@@ -561,7 +596,11 @@ export async function loadBoot(
   const resourceNames = new Set<ResourceName>(
     requested.map((resource) => resource.split(':')[0] as ResourceName),
   );
-  if (resourceNames.has('adherence') || resourceNames.has('devices'))
+  if (
+    resourceNames.has('adherence') ||
+    resourceNames.has('adherence-summary') ||
+    resourceNames.has('devices')
+  )
     resourceNames.add('patients');
   const loadedResources = [...resourceNames];
   const today = demoNow;
@@ -678,6 +717,7 @@ export async function loadBoot(
         event.occurredAt,
       hour: event.hour,
     })),
+    adherenceSummary: rawData.adherenceSummary,
     db: {
       alerts: Object.fromEntries(
         alertRows.map((alert) => [

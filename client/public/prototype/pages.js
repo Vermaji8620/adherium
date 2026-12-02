@@ -819,41 +819,48 @@ PAGES.devices = () => {
 };
 
 /* ======================= 5. Medication adherence ======================= */
-let MA = { coh: 'all', sel: 0 };
+let MA = {
+  coh: 'all',
+  sel: 0,
+  dayCache: new Map(),
+  pendingDays: new Map(),
+};
 PAGES['medication-adherence'] = () => {
   const w = $('#work');
-  const P = PATIENTS.filter(
-    (p) => MA.coh === 'all' || (MA.coh === 'copd') === (p.cohort.id === 'copd'),
-  );
-  const dayRate = (off) => {
-    const values = P.map((p) => p.doses[DAYS - 1 - off]).filter(
-      Number.isFinite,
-    );
-    return values.length
-      ? values.reduce((a, value) => a + value, 0) / (values.length * 2)
-      : 0;
+  const summary = window.__ADHERIUM_BOOT__?.adherenceSummary;
+  const cohortKeys = {
+    'asthma-a': 'asthma-adult',
+    'asthma-p': 'asthma-pediatric',
+    copd: 'copd',
   };
-  const observedDays = P.reduce(
-    (total, p) =>
-      total + p.doses.slice(-ST.range).filter(Number.isFinite).length,
-    0,
+  const rangeSummary = summary?.ranges?.[ST.range]?.[MA.coh];
+  const bandCounts = rangeSummary?.bandCounts || Array(5).fill(0);
+  const dailyByOffset = new Map(
+    (summary?.days || []).map((day) => [day.daysAgo, day]),
   );
-  const amTaken = P.reduce(
-    (total, p) =>
-      total +
-      p.doses
-        .slice(-ST.range)
-        .filter((value) => Number.isFinite(value) && value >= 1).length,
-    0,
-  );
-  const pmTaken = P.reduce(
-    (total, p) =>
-      total + p.doses.slice(-ST.range).filter((value) => value === 2).length,
-    0,
-  );
-  const am = observedDays ? amTaken / observedDays : 0;
-  const pm = observedDays ? pmTaken / observedDays : 0;
-  const overall = P.reduce((a, p) => a + adh(p, 0, ST.range), 0) / P.length;
+  const cohortMatches = (cohort) =>
+    MA.coh === 'all' ||
+    (MA.coh === 'copd' ? cohort === 'copd' : cohort !== 'copd');
+  const selectedCohorts = () =>
+    COHORTS.filter((cohort) => cohortMatches(cohort.id));
+  const totalForCohorts = (cohorts, cohortList) =>
+    cohortList.reduce(
+      (total, cohort) => {
+        const value = cohorts?.[cohortKeys[cohort.id]];
+        total.taken += value?.taken || 0;
+        total.recordedDays += value?.recordedDays || 0;
+        return total;
+      },
+      { taken: 0, recordedDays: 0 },
+    );
+  const dayRate = (off) => {
+    const day = dailyByOffset.get(off);
+    const totals = totalForCohorts(day?.cohorts, selectedCohorts());
+    return totals.recordedDays ? totals.taken / (totals.recordedDays * 2) : 0;
+  };
+  const am = rangeSummary?.morning || 0;
+  const pm = rangeSummary?.evening || 0;
+  const overall = rangeSummary?.overall || 0;
   const bands = [
     [0, 0.5, '<50%'],
     [0.5, 0.7, '50–69%'],
@@ -861,13 +868,7 @@ PAGES['medication-adherence'] = () => {
     [0.8, 0.9, '80–89%'],
     [0.9, 1.01, '90% +'],
   ];
-  const bc = bands.map(
-    ([a, b]) =>
-      P.filter((p) => {
-        const v = adh(p, 0, ST.range);
-        return v >= a && v < b;
-      }).length,
-  );
+  const bc = bandCounts;
   w.innerHTML =
     head(
       'Medication Adherence',
@@ -915,23 +916,28 @@ PAGES['medication-adherence'] = () => {
       ease: 'back.out(1.8)',
       clearProps: 'transform',
     });
-  function day(anim) {
-    const off = MA.sel;
-    const v = dayRate(off);
-    const byC = COHORTS.map((c) => {
-      const ps = P.filter((p) => p.cohort.id === c.id)
-        .map((p) => p.doses[DAYS - 1 - off])
-        .filter(Number.isFinite);
+  function dayLabel(off) {
+    return off === 0 ? 'Today' : `${off} ${off === 1 ? 'day' : 'days'} ago`;
+  }
+  function renderDayDetail(detail, off) {
+    const groups = selectedCohorts();
+    const totals = totalForCohorts(detail.cohorts, groups);
+    const v = totals.recordedDays
+      ? totals.taken / (totals.recordedDays * 2)
+      : 0;
+    const missed = detail.missedPatients.filter((patient) =>
+      cohortMatches(patient.cohort),
+    );
+    const byC = COHORTS.map((cohort) => {
+      if (!cohortMatches(cohort.id)) return [cohort, null];
+      const value = detail.cohorts[cohortKeys[cohort.id]];
       return [
-        c,
-        ps.length
-          ? ps.reduce((a, value) => a + value, 0) / (ps.length * 2)
-          : null,
+        cohort,
+        value?.recordedDays ? value.taken / (value.recordedDays * 2) : null,
       ];
     });
-    const missed = P.filter((p) => p.doses[DAYS - 1 - off] === 0);
     $('#ma-day').innerHTML =
-      `<div class="card-h"><div><div class="k">${off === 0 ? 'Today' : off + (off === 1 ? ' day ago' : ' days ago')}</div><h2>${dayLong(off)}</h2></div></div><div class="big">${(v * 100).toFixed(1)}<small>%</small></div><div class="k" style="margin:4px 0 16px">of ${P.filter((p) => Number.isFinite(p.doses[DAYS - 1 - off])).length * 2} recorded scheduled doses taken</div>
+      `<div class="card-h"><div><div class="k">${dayLabel(off)}</div><h2>${dayLong(off)}</h2></div></div><div class="big">${(v * 100).toFixed(1)}<small>%</small></div><div class="k" style="margin:4px 0 16px">of ${totals.recordedDays * 2} recorded scheduled doses taken</div>
       ${byC
         .filter((x) => x[1] !== null)
         .map(
@@ -942,8 +948,8 @@ PAGES['medication-adherence'] = () => {
       <div class="k" style="margin:16px 0 8px">${missed.length} ${missed.length === 1 ? 'patient missed' : 'patients missed'} both doses</div><div style="display:flex;flex-wrap:wrap;gap:6px">${missed
         .slice(0, 12)
         .map(
-          (p) =>
-            `<button class="chip" data-id="${p.id}" style="background:var(--bg)">${p.id}</button>`,
+          (patient) =>
+            `<button class="chip" data-id="${patient.externalId}" style="background:var(--bg)">${patient.externalId}</button>`,
         )
         .join('')}</div>`;
     $$('#ma-day [data-id]').forEach(
@@ -954,6 +960,42 @@ PAGES['medication-adherence'] = () => {
         }),
     );
     animateUI($('#ma-day'));
+  }
+  function day(anim) {
+    const off = MA.sel;
+    const cached = MA.dayCache.get(off);
+    if (cached) {
+      renderDayDetail(cached, off);
+      return;
+    }
+
+    $('#ma-day').innerHTML =
+      `<div class="card-h"><div><div class="k">${dayLabel(off)}</div><h2>${dayLong(off)}</h2></div></div><div class="k" role="status" aria-live="polite">Loading day details…</div>`;
+    let pending = MA.pendingDays.get(off);
+    if (!pending) {
+      pending = window.__ADHERIUM_LOAD_ADHERENCE_DAY__?.(off);
+      if (!pending) {
+        $('#ma-day').innerHTML =
+          '<div class="k" role="alert">Day details are unavailable.</div>';
+        return;
+      }
+      MA.pendingDays.set(off, pending);
+      pending
+        .then((detail) => {
+          MA.dayCache.set(off, detail);
+          MA.pendingDays.delete(off);
+          if (MA.sel === off && ST.page === 'medication-adherence')
+            renderDayDetail(detail, off);
+        })
+        .catch(() => {
+          MA.pendingDays.delete(off);
+          if (MA.sel === off && ST.page === 'medication-adherence') {
+            $('#ma-day').innerHTML =
+              `<div class="card-h"><div><div class="k">${dayLabel(off)}</div><h2>${dayLong(off)}</h2></div></div><div class="k" role="alert">Could not load day details.</div><button class="btn" id="ma-day-retry" style="margin-top:12px">Retry</button>`;
+            $('#ma-day-retry').onclick = () => day(true);
+          }
+        });
+    }
   }
   const mxb = Math.max(...bc);
   $('#ma-bands').innerHTML = bands

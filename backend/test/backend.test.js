@@ -56,6 +56,8 @@ test('every registered page API endpoint rejects unauthenticated requests', asyn
   const routes = [
     ['get', '/api/v1/events'],
     ['get', '/api/v1/adherence'],
+    ['get', '/api/v1/analytics/adherence-summary'],
+    ['get', '/api/v1/analytics/adherence-summary/day'],
     ['get', '/api/v1/analytics/overview'],
     ['get', '/api/v1/alerts'],
     ['patch', '/api/v1/alerts/AL-001'],

@@ -25,6 +25,10 @@ const {
 } = require('../shared');
 const router = express.Router();
 const { TODAY: DEMO_DATA_END } = require('../../seed/generate');
+const {
+  buildAdherenceDayDetail,
+  buildAdherenceSummary,
+} = require('../../services/adherence-summary');
 const elapsedMs = (startedAt) =>
   Number(process.hrtime.bigint() - startedAt) / 1e6;
 
@@ -124,6 +128,103 @@ router.get(
       });
     }
     res.json({ items, page, limit, total });
+  }),
+);
+
+router.get(
+  '/analytics/adherence-summary/day',
+  handler(async (req, res) => {
+    if (!req.query.date) fail('date is required.');
+    const requestedDate = new Date(req.query.date);
+    if (Number.isNaN(requestedDate.getTime()))
+      fail('date must be a valid date.');
+
+    const from = new Date(
+      Date.UTC(
+        requestedDate.getUTCFullYear(),
+        requestedDate.getUTCMonth(),
+        requestedDate.getUTCDate(),
+      ),
+    );
+    const to = new Date(from.getTime() + 86_400_000);
+    const records = await AdherenceRecord.find({
+      date: { $gte: from, $lt: to },
+    })
+      .select('patient taken')
+      .lean();
+    const patientIds = [
+      ...new Map(
+        records.map((record) => [String(record.patient), record.patient]),
+      ).values(),
+    ];
+    const patients = patientIds.length
+      ? await Patient.find({ _id: { $in: patientIds } })
+          .select('externalId cohort')
+          .lean()
+      : [];
+
+    res.json(buildAdherenceDayDetail({ patients, records }));
+  }),
+);
+
+router.get(
+  '/analytics/adherence-summary',
+  handler(async (req, res) => {
+    const dateFilter = dates(req.query);
+    if (!dateFilter.$gte || !dateFilter.$lte)
+      fail('from and to dates are required.');
+    if (dateFilter.$gte > dateFilter.$lte)
+      fail('from must be earlier than or equal to to.');
+    if (dateFilter.$lte - dateFilter.$gte > 90 * 86_400_000)
+      fail('The adherence summary window cannot exceed 90 days.');
+
+    const startedAt = process.hrtime.bigint();
+    const [patients, records] = await Promise.all([
+      Patient.find({})
+        .select(
+          'externalId cohort status battery lastSyncAt enrolledDaysAgo synthetic',
+        )
+        .sort({ externalId: 1 })
+        .lean(),
+      AdherenceRecord.find({ date: dateFilter })
+        .select('patient date taken')
+        .lean(),
+    ]);
+    const queryMs = elapsedMs(startedAt);
+    const summarizeStartedAt = process.hrtime.bigint();
+    const summary = buildAdherenceSummary({
+      patients,
+      records,
+      from: dateFilter.$gte,
+      to: dateFilter.$lte,
+    });
+    const summarizeMs = elapsedMs(summarizeStartedAt);
+    res.set(
+      'Server-Timing',
+      `query;dur=${queryMs.toFixed(1)}, summarize;dur=${summarizeMs.toFixed(1)}`,
+    );
+    res.json({
+      ...summary,
+      patients: patients.map(
+        ({
+          externalId,
+          cohort,
+          status,
+          battery,
+          lastSyncAt,
+          enrolledDaysAgo,
+          synthetic,
+        }) => ({
+          externalId,
+          cohort,
+          status,
+          battery,
+          lastSyncAt,
+          enrolledDaysAgo,
+          synthetic,
+        }),
+      ),
+    });
   }),
 );
 

@@ -10,6 +10,7 @@ import {
   downloadCsv,
   loadBoot,
   projectDemoTimestamp,
+  type MedicationAdherenceDayDetail,
   type PatientRecord,
 } from '@/lib/api';
 
@@ -66,6 +67,9 @@ declare global {
     __ADHERIUM_ENSURE_PAGE_DATA__?: (page: string) => Promise<void>;
     __ADHERIUM_ENSURE_OVERVIEW_RANGE__?: (days: number) => Promise<void>;
     __ADHERIUM_ENSURE_PATIENT_RANGE__?: (days: number) => Promise<void> | void;
+    __ADHERIUM_LOAD_ADHERENCE_DAY__?: (
+      daysAgo: number,
+    ) => Promise<MedicationAdherenceDayDetail>;
     __ADHERIUM_REFRESH_OVERVIEW__?: () => void;
   }
 }
@@ -170,6 +174,8 @@ function mergeBootData(current: Boot, next: Boot) {
   if (loaded.has('integrations')) current.integrations = next.integrations;
   if (loaded.has('firmware')) current.firmware = next.firmware;
   if (loaded.has('overview')) current.overview = next.overview;
+  if (loaded.has('adherence-summary'))
+    current.adherenceSummary = next.adherenceSummary;
   if (next.patientId) current.patientId = next.patientId;
   current.loadedResources = [
     ...new Set([...current.loadedResources, ...next.loadedResources]),
@@ -248,6 +254,13 @@ export default function PrototypeExperience({
               : undefined,
           );
           mergeBootData(window.__ADHERIUM_BOOT__, next);
+        };
+        window.__ADHERIUM_LOAD_ADHERENCE_DAY__ = async (daysAgo) => {
+          const date = new Date(`${boot.demoDataEnd}T00:00:00.000Z`);
+          date.setUTCDate(date.getUTCDate() - daysAgo);
+          return api<MedicationAdherenceDayDetail>(
+            `/analytics/adherence-summary/day?date=${encodeURIComponent(date.toISOString())}`,
+          );
         };
         window.__ADHERIUM_ENSURE_OVERVIEW_RANGE__ = async (days) => {
           const requiredDays = days * 2;
