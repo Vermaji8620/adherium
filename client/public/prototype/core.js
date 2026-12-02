@@ -928,8 +928,11 @@ function drawGauge(P, animate) {
     fu = P.filter(followUp).length,
     off = P.length - on - fu;
   const share = on / P.length;
-  const prevShare =
-    P.filter((p) => adh(p, ST.range, ST.range * 2) >= 0.8).length / P.length;
+  const hasPreviousPeriod =
+    window.__ADHERIUM_BOOT__.historyDays >= ST.range * 2;
+  const prevShare = hasPreviousPeriod
+    ? P.filter((p) => adh(p, ST.range, ST.range * 2) >= 0.8).length / P.length
+    : null;
   const N = 28,
     cx = 150,
     cy = 150,
@@ -972,9 +975,18 @@ function drawGauge(P, animate) {
       ease: 'power2.out',
     });
   } else gv.textContent = Math.round(share * 100) + '%';
+  const note = $('#g-note');
+  note.setAttribute('role', 'status');
+  note.setAttribute('aria-live', 'polite');
+  if (!hasPreviousPeriod) {
+    note.setAttribute('aria-busy', 'true');
+    note.innerHTML =
+      '<span style="display:inline-flex;align-items:center;gap:8px"><i class="range-loading-spinner" aria-hidden="true"></i>Loading previous-period comparison…</span>';
+    return;
+  }
+  note.removeAttribute('aria-busy');
   const d = (share - prevShare) * 100;
-  $('#g-note').innerHTML =
-    `<span>${d >= 0 ? 'Up' : 'Down'} ${Math.abs(d).toFixed(1)} pts from the previous period</span><span class="tag ${d >= 0 ? 'blue' : 'gray'}">${d >= 0 ? '+' : ''}${d.toFixed(1)}</span>`;
+  note.innerHTML = `<span>${d >= 0 ? 'Up' : 'Down'} ${Math.abs(d).toFixed(1)} pts from the previous period</span><span class="tag ${d >= 0 ? 'blue' : 'gray'}">${d >= 0 ? '+' : ''}${d.toFixed(1)}</span>`;
 }
 
 /* activity timeline (anonymous IDs only) */

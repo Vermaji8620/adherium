@@ -376,7 +376,7 @@ export async function loadBoot(
   selectedPatient?: string,
 ): Promise<Boot> {
   const pageResources: Record<string, string[]> = {
-    dashboard: ['patients', 'devices', 'adherence:14'],
+    dashboard: ['patients', 'devices', 'adherence:7'],
     'overview-history': ['adherence-older:42'],
     'overview-older-history': ['adherence-older:60'],
     patients: ['patients', 'devices', 'alerts', 'adherence:30'],
