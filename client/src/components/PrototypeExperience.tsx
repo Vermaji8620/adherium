@@ -34,6 +34,10 @@ declare global {
     __ADHERIUM_ROUTE_FOR_PAGE__: (page: string, patientId?: string) => string;
     __ADHERIUM_LOAD_PROFILE__: (id?: string) => Promise<void>;
     __ADHERIUM_REFRESH_AUDIT__?: () => void;
+    __ADHERIUM_LOAD_MORE_AUDIT__?: () => Promise<void>;
+    __ADHERIUM_LOAD_ALL_AUDIT__?: () => Promise<
+      Array<{ action: string; role: string; createdAt: string }>
+    >;
     __ADHERIUM_SHOW_ERROR__?: (error: unknown) => void;
     __ADHERIUM_PROFILE__?: {
       patientId: string;
@@ -169,7 +173,10 @@ function mergeBootData(current: Boot, next: Boot) {
   if (loaded.has('notes')) replaceArray(current.db.notes, next.db.notes);
   if (loaded.has('reports')) replaceArray(current.db.reports, next.db.reports);
   if (loaded.has('imports')) replaceArray(current.db.imports, next.db.imports);
-  if (loaded.has('audit')) replaceArray(current.db.audit, next.db.audit);
+  if (loaded.has('audit')) {
+    replaceArray(current.db.audit, next.db.audit);
+    current.auditTotal = next.auditTotal;
+  }
   if (loaded.has('events')) replaceArray(current.events, next.events);
   if (loaded.has('integrations')) current.integrations = next.integrations;
   if (loaded.has('firmware')) current.firmware = next.firmware;
@@ -247,6 +254,26 @@ export default function PrototypeExperience({
         window.__ADHERIUM_BOOT__ = boot;
         window.__ADHERIUM_API__ = api;
         window.__ADHERIUM_DOWNLOAD__ = downloadCsv;
+        window.__ADHERIUM_LOAD_MORE_AUDIT__ = async () => {
+          const current = window.__ADHERIUM_BOOT__;
+          const nextPage = Math.floor(current.db.audit.length / 20) + 1;
+          const response = await api<{
+            items: Array<{ action: string; role: string; createdAt: string }>;
+            total: number;
+          }>(`/data/audit?page=${nextPage}&limit=20`);
+          current.db.audit.push(
+            ...(response.items || []).map((row) => ({
+              msg: row.action,
+              role: row.role,
+              at: row.createdAt,
+            })),
+          );
+          current.auditTotal = response.total || 0;
+        };
+        window.__ADHERIUM_LOAD_ALL_AUDIT__ = () =>
+          allPages<{ action: string; role: string; createdAt: string }>(
+            '/data/audit',
+          );
         window.__ADHERIUM_ENSURE_PAGE_DATA__ = async (page) => {
           activePage = page;
           const next = await loadBoot(
@@ -462,15 +489,17 @@ export default function PrototypeExperience({
           window.__ADHERIUM_BOOT__.patientId = id;
         };
         window.__ADHERIUM_REFRESH_AUDIT__ = () => {
-          void allPages<{ action: string; role: string; createdAt: string }>(
-            '/data/audit',
-          )
-            .then((rows) => {
-              boot.db.audit = rows.map((row) => ({
+          void api<{
+            items: Array<{ action: string; role: string; createdAt: string }>;
+            total: number;
+          }>('/data/audit?page=1&limit=20')
+            .then((response) => {
+              boot.db.audit = (response.items || []).map((row) => ({
                 msg: row.action,
                 role: row.role,
                 at: row.createdAt,
               }));
+              boot.auditTotal = response.total || 0;
               window.__ADHERIUM_RENDER_AUDIT__?.();
             })
             .catch(notifyError);

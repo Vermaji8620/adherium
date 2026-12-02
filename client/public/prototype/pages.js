@@ -2089,13 +2089,31 @@ PAGES['data-management'] = () => {
     if (!auditElement) return;
     auditElement.innerHTML = DB.audit.length
       ? DB.audit
-          .slice(0, 8)
           .map(
             (a) =>
               `<div class="ev" style="--c:#087BFF;cursor:default"><b>${a.msg}</b><span class="t">${fmtRel(a.at)}</span><small>${a.role}</small></div>`,
           )
           .join('')
       : '<div class="empty"><b>No actions yet</b>Acknowledge an alert, save a note or generate a report and it will be logged here.</div>';
+    if (DB.audit.length < window.__ADHERIUM_BOOT__.auditTotal) {
+      auditElement.insertAdjacentHTML(
+        'beforeend',
+        '<button class="btn" id="dm-audit-more">Show more audit records</button>',
+      );
+      $('#dm-audit-more').onclick = async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        button.textContent = 'Loading…';
+        try {
+          await window.__ADHERIUM_LOAD_MORE_AUDIT__();
+          aud();
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = 'Show more audit records';
+          window.__ADHERIUM_SHOW_ERROR__?.(error);
+        }
+      };
+    }
   };
   window.__ADHERIUM_RENDER_AUDIT__ = aud;
   function parseCsvRow(line) {
@@ -2368,14 +2386,24 @@ PAGES['data-management'] = () => {
         window.__ADHERIUM_SHOW_ERROR__?.(error);
       });
   };
-  $('#dm-exp').onclick = () =>
-    save(
-      'adherium-audit-log.csv',
-      csv([
-        ['time', 'role', 'action'],
-        ...DB.audit.map((a) => [a.at, a.role, a.msg]),
-      ]),
-    );
+  $('#dm-exp').onclick = async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const rows = await window.__ADHERIUM_LOAD_ALL_AUDIT__();
+      save(
+        'adherium-audit-log.csv',
+        csv([
+          ['time', 'role', 'action'],
+          ...rows.map((row) => [row.createdAt, row.role, row.action]),
+        ]),
+      );
+    } catch (error) {
+      window.__ADHERIUM_SHOW_ERROR__?.(error);
+    } finally {
+      button.disabled = false;
+    }
+  };
   imp();
   aud();
   animateUI();

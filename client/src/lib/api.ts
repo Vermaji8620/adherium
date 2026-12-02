@@ -265,6 +265,7 @@ type RawData = {
   reports?: ReportRecord[];
   imports?: ImportRecord[];
   audit?: AuditRecord[];
+  auditTotal?: number;
   integrations?: unknown[];
   firmware?: unknown[];
   events: Map<string, EventRecord>;
@@ -314,6 +315,7 @@ type Boot = {
   demoNow: string;
   loadedResources: ResourceName[];
   historyDays: number;
+  auditTotal: number;
   patients: LegacyPatient[];
   alerts: LegacyAlert[];
   db: {
@@ -582,8 +584,14 @@ export async function loadBoot(
           case 'imports':
             return (rawData.imports =
               await allPages<ImportRecord>('/data/imports'));
-          case 'audit':
-            return (rawData.audit = await allPages<AuditRecord>('/data/audit'));
+          case 'audit': {
+            const response = await api<ApiEnvelope<AuditRecord>>(
+              '/data/audit?page=1&limit=20',
+            );
+            rawData.audit = response.items || [];
+            rawData.auditTotal = response.total || 0;
+            return rawData.audit;
+          }
           case 'integrations':
             return (rawData.integrations =
               (await api<{ items: unknown[] }>('/data/integrations')).items ||
@@ -746,6 +754,7 @@ export async function loadBoot(
     demoNow: demoNow.toISOString(),
     loadedResources,
     historyDays: rawData.adherenceDays,
+    auditTotal: rawData.auditTotal || 0,
     patients,
     alerts,
     events: eventRows.map((event) => ({
