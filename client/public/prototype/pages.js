@@ -83,7 +83,7 @@ const head = (title, crumb, ctrls = '') =>
   `<div class="whead"><div><h1>${title}</h1><div class="crumb">Overview ${ic('right')} ${crumb}</div></div><div class="ctrls">${ctrls}</div></div>`;
 const rangeBtn = () =>
   `<button class="cbtn" id="pg-range">${{ 7: 'Last 7 days', 14: 'Last 14 days', 30: 'Last 30 days' }[ST.range]}<span class="cic">${ic('down')}</span></button>`;
-function bindRange(cb) {
+function bindRange(cb, ensureRange) {
   const b = $('#pg-range');
   if (b)
     b.onclick = (e) =>
@@ -97,7 +97,22 @@ function bindRange(cb) {
         ],
         String(ST.range),
         (v) => {
+          const previousRange = ST.range;
           ST.range = +v;
+          const pending = ensureRange?.(ST.range);
+          if (pending) {
+            skeleton(() => {});
+            Promise.resolve(pending)
+              .then(() => {
+                if (ST.page === 'patients') cb();
+              })
+              .catch((error) => {
+                ST.range = previousRange;
+                if (ST.page === 'patients')
+                  window.__ADHERIUM_SHOW_ERROR__?.(error);
+              });
+            return;
+          }
           skeleton(cb);
         },
       );
@@ -332,7 +347,9 @@ PAGES.patients = () => {
         ]),
       ]),
     );
-  bindRange(PAGES.patients);
+  bindRange(PAGES.patients, (days) =>
+    window.__ADHERIUM_ENSURE_PATIENT_RANGE__?.(days),
+  );
   draw(true);
   animateUI();
 };

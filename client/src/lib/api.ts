@@ -382,7 +382,8 @@ export async function loadBoot(
     dashboard: ['patients', 'devices', 'adherence:7'],
     'overview-history': ['adherence-older:42'],
     'overview-older-history': ['adherence-older:60'],
-    patients: ['patients', 'devices', 'alerts', 'adherence:30'],
+    patients: ['patients', 'devices', 'alerts', 'adherence:14'],
+    'patients-history': ['adherence-older:30'],
     'patient-profile': [
       'patients',
       'devices',

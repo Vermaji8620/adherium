@@ -46,6 +46,7 @@ declare global {
     __ADHERIUM_APP_STARTED__?: boolean;
     __ADHERIUM_ENSURE_PAGE_DATA__?: (page: string) => Promise<void>;
     __ADHERIUM_ENSURE_OVERVIEW_RANGE__?: (days: number) => Promise<void>;
+    __ADHERIUM_ENSURE_PATIENT_RANGE__?: (days: number) => Promise<void> | void;
     __ADHERIUM_REFRESH_OVERVIEW__?: () => void;
   }
 }
@@ -240,6 +241,12 @@ export default function PrototypeExperience({
             const olderHistory = await loadBoot('overview-older-history');
             mergeBootData(boot, olderHistory);
           }
+        };
+        window.__ADHERIUM_ENSURE_PATIENT_RANGE__ = (days) => {
+          if (activePage !== 'patients' || boot.historyDays >= days) return;
+          return loadBoot('patients-history').then((next) => {
+            mergeBootData(boot, next);
+          });
         };
         window.__ADHERIUM_ROUTE_FOR_PAGE__ = (page, patientId) => {
           if (page === 'patient-profile')
