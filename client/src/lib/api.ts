@@ -445,7 +445,7 @@ export async function loadBoot(
       'respiratory-analytics-summary:84',
     ],
     alerts: ['patients', 'devices', 'alerts', 'adherence:14'],
-    'care-team': ['patients', 'devices', 'alerts', 'notes', 'adherence:30'],
+    'care-team': ['patients', 'alerts', 'notes'],
     reports: [
       'patients',
       'devices',
