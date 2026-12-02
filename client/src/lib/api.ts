@@ -384,13 +384,7 @@ export async function loadBoot(
     'overview-older-history': ['adherence-older:60'],
     patients: ['patients', 'devices', 'alerts', 'adherence:14'],
     'patients-history': ['adherence-older:30'],
-    'patient-profile': [
-      'patients',
-      'devices',
-      'alerts',
-      'notes',
-      'adherence:35',
-    ],
+    'patient-profile': ['patients'],
     devices: ['patients', 'devices', 'adherence:30'],
     'medication-adherence': [
       'patients',

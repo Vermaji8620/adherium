@@ -36,6 +36,25 @@ declare global {
     __ADHERIUM_SHOW_ERROR__?: (error: unknown) => void;
     __ADHERIUM_PROFILE__?: {
       patientId: string;
+      alerts: {
+        id: string;
+        p: NonNullable<Window['__ADHERIUM_PATIENTS__']>[number];
+        kind: string;
+        sev: string;
+        icon: string;
+        text: string;
+        mins: number;
+        status: string;
+        by: string | null;
+      }[];
+      notes: {
+        id: string;
+        pt: string;
+        role: string;
+        cat: string;
+        text: string;
+        at: string;
+      }[];
       events: {
         type: string;
         occurredAt: string;
@@ -261,6 +280,7 @@ export default function PrototypeExperience({
             api<{
               patient: PatientRecord;
               device?: {
+                externalId: string;
                 connectivity: string;
                 battery: number;
                 lastSyncAt?: string;
@@ -270,6 +290,23 @@ export default function PrototypeExperience({
                 taken: number;
                 rescueUses: number;
                 synthetic?: boolean;
+              }[];
+              alerts?: {
+                externalId: string;
+                type?: string;
+                severity?: string;
+                status?: string;
+                detail?: string;
+                assignedTo?: string;
+                acknowledgedBy?: string;
+                createdAt?: string;
+              }[];
+              notes?: {
+                externalId: string;
+                role: string;
+                category: string;
+                text: string;
+                createdAt: string;
               }[];
             }>(`/patients/${encodeURIComponent(id)}`),
             allPages<{
@@ -313,6 +350,7 @@ export default function PrototypeExperience({
               }
             }
             if (profile.device) {
+              patient.deviceId = profile.device.externalId;
               patient.status = profile.device.connectivity;
               patient.battery = profile.device.battery;
               const lastSyncAt = projectDemoTimestamp(
@@ -332,8 +370,69 @@ export default function PrototypeExperience({
                 : patient.lastSync;
             }
           }
+          const alertLabels: Record<string, string> = {
+            'rescue-spike': 'Rescue use spike',
+            'missed-doses': 'Missed doses',
+            'low-adherence': 'Low adherence',
+            'device-offline': 'Inhaler offline',
+            'low-battery': 'Low battery',
+          };
+          const profileAlerts = (profile.alerts || []).flatMap((alert) => {
+            if (!patient) return [];
+            const kind =
+              alertLabels[alert.type || ''] ||
+              (alert.type || 'Alert')
+                .replaceAll('-', ' ')
+                .replace(/\b\w/g, (letter) => letter.toUpperCase());
+            const createdAt = projectDemoTimestamp(
+              alert.createdAt,
+              alert.externalId.startsWith('AL-PT-'),
+              boot.demoOffsetDays,
+              boot.demoDataEnd,
+            );
+            return [
+              {
+                id: alert.externalId,
+                p: patient,
+                kind,
+                sev: alert.severity || 'low',
+                icon: /rescue/i.test(kind)
+                  ? 'lungs'
+                  : /dose|adherence/i.test(kind)
+                    ? 'pill'
+                    : 'inhaler',
+                text: alert.detail || 'Alert details are not available.',
+                mins: Math.max(
+                  0,
+                  Math.round(
+                    (demoNow.getTime() -
+                      new Date(createdAt || demoNow).getTime()) /
+                      60000,
+                  ),
+                ),
+                status: alert.status || 'open',
+                by: alert.assignedTo || alert.acknowledgedBy || null,
+              },
+            ];
+          });
+          const profileNotes = (profile.notes || []).map((note) => ({
+            id: note.externalId,
+            pt: id,
+            role: note.role,
+            cat: note.category,
+            text: note.text,
+            at:
+              projectDemoTimestamp(
+                note.createdAt,
+                ['N-101', 'N-102'].includes(note.externalId),
+                boot.demoOffsetDays,
+                boot.demoDataEnd,
+              ) || note.createdAt,
+          }));
           window.__ADHERIUM_PROFILE__ = {
             patientId: id,
+            alerts: profileAlerts,
+            notes: profileNotes,
             events: timeline.map((event) => ({
               ...event,
               occurredAt:

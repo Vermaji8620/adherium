@@ -364,8 +364,14 @@ PAGES['patient-profile'] = () => {
     r30 = rescueSum(p, 0, 30),
     recentRescue = p.rescue.slice(-30).filter(Number.isFinite),
     sfd = recentRescue.filter((uses) => uses === 0).length;
-  const alerts = buildAlerts().filter((a) => a.p === p && a.status !== 'ack');
-  const notes = DB.notes.filter((n) => n.pt === p.id);
+  const profileData =
+    window.__ADHERIUM_PROFILE__?.patientId === p.id
+      ? window.__ADHERIUM_PROFILE__
+      : null;
+  const alerts = (
+    profileData?.alerts || buildAlerts().filter((a) => a.p === p)
+  ).filter((a) => a.status !== 'ack');
+  const notes = profileData?.notes || DB.notes.filter((n) => n.pt === p.id);
   w.innerHTML =
     head(
       `Patient ${p.id}`,
@@ -1491,6 +1497,15 @@ function noteModal(pt, after, cat) {
           text: item.text,
           at: item.createdAt,
         });
+        if (window.__ADHERIUM_PROFILE__?.patientId === id)
+          window.__ADHERIUM_PROFILE__.notes.unshift({
+            id: item.externalId,
+            pt: id,
+            role: item.role,
+            cat: item.category,
+            text: item.text,
+            at: item.createdAt,
+          });
         audit();
         closeAll();
         toast('Note saved');
